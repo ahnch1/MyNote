@@ -19,7 +19,7 @@ namespace MyNote.Android;
     Theme = "@android:style/Theme.Material.Light.NoActionBar",
     ScreenOrientation = ScreenOrientation.Portrait,
     HardwareAccelerated = true)]
-public class MainActivity : Activity
+public partial class MainActivity : Activity
 {
     private static readonly (LineType Type, string Name)[] LineTypes =
     [
@@ -491,6 +491,7 @@ public class MainActivity : Activity
         bar.SetBackgroundColor(BarColor);
 
         AddButton(bar, "노트 ▾", ShowNotebookMenu);
+        AddButton(bar, "책장", _ => ShowShelf());
         bar.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
         _prevButton = AddButton(bar, "‹", _ => _nb.Prev());
@@ -501,6 +502,8 @@ public class MainActivity : Activity
         AddButton(bar, "＋", _ => _nb.AddPageAfterCurrent());
 
         bar.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        AddButton(bar, "표지", _ => ShowCoverDialog());
+        AddButton(bar, "속지", _ => ShowUnderlayDialog());
         _dateButton = AddButton(bar, "", _ => PickDate());
         _deleteButton = AddButton(bar, "페이지 삭제", _ => ConfirmDeletePage());
         return bar;
@@ -588,16 +591,20 @@ public class MainActivity : Activity
     {
         var menu = new PopupMenu(this, anchor);
         var items = menu.Menu!;
-        items.Add(0, 1, 1, "노트 목록");
+        items.Add(0, 1, 1, "책장");
         items.Add(0, 2, 2, "새 노트");
-        items.Add(0, 3, 3, "가져오기 (.dnote)");
-        items.Add(0, 4, 4, "내보내기 (.dnote)");
+        items.Add(0, 5, 3, "표지 꾸미기");
+        items.Add(0, 6, 4, "속지");
+        items.Add(0, 3, 5, "가져오기 (.dnote)");
+        items.Add(0, 4, 6, "내보내기 (.dnote)");
         menu.MenuItemClick += (_, e) =>
         {
             switch (e.Item!.ItemId)
             {
-                case 1: ShowNotebookList(); break;
+                case 1: ShowShelf(); break;
                 case 2: AskNewNotebook(); break;
+                case 5: ShowCoverDialog(); break;
+                case 6: ShowUnderlayDialog(); break;
                 case 3:
                     StartActivityForResult(new Intent(Intent.ActionOpenDocument).AddCategory(Intent.CategoryOpenable).SetType("*/*"), RequestImport);
                     break;
@@ -609,17 +616,6 @@ public class MainActivity : Activity
             }
         };
         menu.Show();
-    }
-
-    private void ShowNotebookList()
-    {
-        PackNow(); // 목록의 쪽수가 최신이 되도록
-        var entries = _library.List();
-        var items = entries.Select(e => $"{e.Title}  ·  {e.PageCount}쪽").ToArray();
-        new AlertDialog.Builder(this)
-            .SetTitle("노트 목록")!
-            .SetItems(items, (_, e) => SwitchNotebook(() => _library.Open(entries[e.Which].Path)))!
-            .Show();
     }
 
     private void AskNewNotebook()
@@ -644,6 +640,7 @@ public class MainActivity : Activity
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
+        if (resultCode == Result.Ok && HandleCoverImageResult(requestCode, data)) return;
         if (resultCode != Result.Ok || data?.Data is not { } uri) return;
         try
         {
