@@ -16,6 +16,7 @@ using Path = System.IO.Path;
 namespace MyNote.Android;
 
 [Activity(Label = "@string/app_name", MainLauncher = true,
+    Theme = "@android:style/Theme.Material.Light.NoActionBar",
     ScreenOrientation = ScreenOrientation.Portrait,
     HardwareAccelerated = true)]
 public class MainActivity : Activity
@@ -50,7 +51,8 @@ public class MainActivity : Activity
     private View _eraserButton = null!;
     private TextView _imageModeButton = null!, _deleteImageButton = null!;
     private TextView _lineButton = null!, _widthButton = null!, _undoButton = null!, _redoButton = null!;
-    private View _colorSwatch = null!;
+    private readonly List<(View View, uint Color)> _paletteSwatches = new();
+    private LinearLayout _recentBar = null!;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -72,11 +74,12 @@ public class MainActivity : Activity
 
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
         root.SetBackgroundColor(BarColor);
-        root.AddView(BuildToolbar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(56)));
+        root.AddView(BuildToolbar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         root.AddView(canvas, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
         root.AddView(BuildUndoDeleteBar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         root.AddView(BuildPageBar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(52)));
         SetContentView(root);
+        FitSystemBars(root);
 
         _session.StateChanged += () => RunOnUiThread(() => { RefreshUi(); ScheduleSave(); });
         _nb.PagesChanged += () => RunOnUiThread(() =>
@@ -90,6 +93,35 @@ public class MainActivity : Activity
         RefreshUi();
         RefreshPageBar();
         if (opened.Recovered) Toast.MakeText(this, "지난번에 저장하지 못한 내용을 복구했습니다.", ToastLength.Long)!.Show();
+    }
+
+    /// <summary>
+    /// Android 15부터(대상 SDK 35 이상) 앱이 화면 끝까지 그려져 상태 표시줄·탐색 막대가 내용을 덮는다.
+    /// 그 크기만큼 안쪽 여백을 둬 도구 막대와 페이지 막대가 가려지지 않게 하고, 밝은 배경에 맞춰 아이콘을 어둡게 한다.
+    /// </summary>
+    private void FitSystemBars(View root)
+    {
+        root.SetOnApplyWindowInsetsListener(new InsetsListener());
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            var dark = (int)(WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars);
+            Window!.InsetsController?.SetSystemBarsAppearance(dark, dark);
+        }
+        root.RequestApplyInsets();
+    }
+
+    private sealed class InsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+    {
+        public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                var i = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout());
+                v.SetPadding(i.Left, i.Top, i.Right, i.Bottom);
+                return WindowInsets.Consumed!;
+            }
+            return insets; // Android 10 이하는 시스템이 알아서 내용을 비켜 준다
+        }
     }
 
     /// <summary>백그라운드로 갈 때 .dnote로 묶는다 (기획서 5장).</summary>
@@ -110,10 +142,11 @@ public class MainActivity : Activity
 
     private View BuildToolbar()
     {
-        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        row.SetGravity(GravityFlags.CenterVertical);
-        row.SetPadding(Dp(8), 0, Dp(8), 0);
+        // WPF와 같은 순서: 1줄 = 필기구 분류·지우개 │ 이미지 │ ↶ ↷ 지우기 ⋯, 2줄 = 선 종류·굵기 │ 팔레트 ＋ 최근 색
+        var bar = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        bar.SetPadding(0, Dp(4), 0, Dp(4));
 
+        var row = NewToolRow();
         // 도구 막대에는 분류만 둔다. 이미 선택된 분류를 다시 누르면 그 안의 브러시 목록을 연다.
         foreach (var c in BrushCatalog.Categories)
         {
@@ -134,26 +167,66 @@ public class MainActivity : Activity
         // 이미지 (기획서 3.4): 편집 모드에서 이미지를 골라 옮기기·모서리로 크기·위 손잡이로 회전
         _imageModeButton = AddButton(row, "이미지 편집", _ => _session.Tools.SelectImageMode());
         AddButton(row, "사진 넣기", _ => PickImage());
-        _deleteImageButton = AddButton(row, "삭제", _ => _session.DeleteSelectedImage());
-        AddSeparator(row);
-
-        _lineButton = AddButton(row, "실선", ShowLineTypeMenu);
-        _widthButton = AddButton(row, "0.7mm", ShowWidthPopup);
-
-        _colorSwatch = new View(this);
-        var swatchLp = new LinearLayout.LayoutParams(Dp(36), Dp(36)) { LeftMargin = Dp(4), RightMargin = Dp(4) };
-        _colorSwatch.Click += (_, _) => ShowColorPopup(_colorSwatch);
-        row.AddView(_colorSwatch, swatchLp);
+        _deleteImageButton = AddButton(row, "이미지 삭제", _ => _session.DeleteSelectedImage());
         AddSeparator(row);
 
         _undoButton = AddButton(row, "↶", _ => _session.Undo());
         _redoButton = AddButton(row, "↷", _ => _session.Redo());
-        AddButton(row, "지우기", _ => _session.ClearPage());
+        AddButton(row, "지우기", _ => ConfirmClearPage());
         AddButton(row, "⋯", ShowSettingsPopup);
+        bar.AddView(Scrollable(row));
 
+        var row2 = NewToolRow();
+        _lineButton = AddButton(row2, "실선", ShowLineTypeMenu);
+        _widthButton = AddButton(row2, "0.7mm", ShowWidthPopup);
+        AddSeparator(row2);
+
+        foreach (var c in ToolSettings.Palette)
+            _paletteSwatches.Add((AddSwatch(row2, c), c));
+        var custom = AddButton(row2, "＋", v => ShowColorPopup(v));
+        custom.ContentDescription = "사용자 색상";
+        var recentTitle = new TextView(this) { Text = "최근", TextSize = 14f };
+        recentTitle.SetTextColor(Color.ParseColor("#776F64"));
+        recentTitle.SetPadding(Dp(8), 0, Dp(4), 0);
+        row2.AddView(recentTitle);
+        _recentBar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        _recentBar.SetGravity(GravityFlags.CenterVertical);
+        row2.AddView(_recentBar);
+        bar.AddView(Scrollable(row2));
+        return bar;
+    }
+
+    private LinearLayout NewToolRow()
+    {
+        var row = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        row.SetPadding(Dp(8), Dp(2), Dp(8), Dp(2));
+        return row;
+    }
+
+    private HorizontalScrollView Scrollable(View row)
+    {
         var scroll = new HorizontalScrollView(this) { HorizontalScrollBarEnabled = false };
         scroll.AddView(row);
         return scroll;
+    }
+
+    /// <summary>둥근 색 견본. 누르면 그 색으로 바꾼다.</summary>
+    private View AddSwatch(LinearLayout parent, uint color)
+    {
+        var v = new View(this);
+        v.Click += (_, _) => _session.Tools.SetColor(color);
+        parent.AddView(v, new LinearLayout.LayoutParams(Dp(30), Dp(30)) { LeftMargin = Dp(3), RightMargin = Dp(3) });
+        return v;
+    }
+
+    private void ConfirmClearPage()
+    {
+        new AlertDialog.Builder(this)
+            .SetMessage("이 페이지의 모든 획을 지울까요? 실행 취소로 되돌릴 수 있습니다.")!
+            .SetPositiveButton("지우기", (_, _) => _session.ClearPage())!
+            .SetNegativeButton("취소", (_, _) => { })!
+            .Show();
     }
 
     private TextView AddButton(LinearLayout parent, string text, Action<View> onClick)
@@ -276,7 +349,12 @@ public class MainActivity : Activity
         _widthButton.Enabled = !imageMode;
         _widthButton.Alpha = imageMode ? 0.4f : 1f;
         _widthButton.Text = eraser ? $"지우개 {t.EraserRadiusMm:0.0}mm" : $"{t.Current.WidthMm:0.0}mm";
-        _colorSwatch.Background = Oval(ToAndroid(t.Current.Color), Color.ParseColor("#776F64"));
+        var ring = Color.ParseColor("#2B2B2B");
+        foreach (var (v, c) in _paletteSwatches)
+            v.Background = Oval(ToAndroid(c), brushMode && c == t.Current.Color ? ring : Color.Transparent);
+        _recentBar.RemoveAllViews();
+        foreach (var c in t.RecentColors)
+            AddSwatch(_recentBar, c).Background = Oval(ToAndroid(c), brushMode && c == t.Current.Color ? ring : Color.ParseColor("#CCC6BC"));
 
         _undoButton.Enabled = _session.CanUndo;
         _undoButton.Alpha = _session.CanUndo ? 1f : 0.4f;
