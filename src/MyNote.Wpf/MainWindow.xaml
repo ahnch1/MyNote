@@ -99,6 +99,7 @@
         <Border DockPanel.Dock="Bottom" Background="#F3F1EC" BorderBrush="#DDD6CA" BorderThickness="0,1,0,0" Padding="6,4">
             <Grid>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Button Content="책장" Click="OnShelf" ToolTip="노트 커버 목록에서 열기" />
                     <Button Content="새 노트" Click="OnNewNotebook" />
                     <Button Content="열기" Click="OnOpenNotebook" />
                     <Button Content="다른 이름으로 저장" Click="OnSaveAs" />
@@ -110,6 +111,8 @@
                     <Button Content="＋" FontSize="14" Width="36" ToolTip="현재 페이지 뒤에 추가" Click="OnAddPage" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="표지" Click="OnCover" ToolTip="노트 제목과 표지 꾸미기" />
+                    <Button Content="속지" Click="OnUnderlay" ToolTip="이 페이지 또는 모든 페이지의 속지" />
                     <DatePicker x:Name="PageDate" VerticalAlignment="Center" Width="130" SelectedDateChanged="OnPageDateChanged" />
                     <Button x:Name="DeletePageButton" Content="페이지 삭제" Click="OnDeletePage" />
                 </StackPanel>

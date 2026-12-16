@@ -1,8 +1,9 @@
 using System.Text.Json;
+using MyNote.Core.Model;
 
 namespace MyNote.Core.Storage;
 
-public sealed record NotebookEntry(string Path, string Title, int PageCount, DateTime Modified);
+public sealed record NotebookEntry(string Path, string Title, int PageCount, DateTime Modified, Cover Cover, int CoverYear);
 
 /// <summary>
 /// 노트 보관 폴더와 작업 폴더, 마지막으로 연 노트 기억. WPF와 Android가 경로만 달리해 같이 쓴다.
@@ -34,7 +35,7 @@ public sealed class NotebookLibrary
             try
             {
                 var info = DnotePackage.ReadInfo(path);
-                list.Add(new NotebookEntry(path, info.Title, info.PageCount, File.GetLastWriteTime(path)));
+                list.Add(new NotebookEntry(path, info.Title, info.PageCount, File.GetLastWriteTime(path), info.Cover, info.CoverYear));
             }
             catch (Exception)
             {

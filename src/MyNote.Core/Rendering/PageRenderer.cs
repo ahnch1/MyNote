@@ -101,10 +101,10 @@ public sealed class PageRenderer : IDisposable
     /// <summary>mm 좌표계 캔버스에 페이지 전체를 그린다. 내보내기·썸네일에도 쓴다.</summary>
     public static void DrawPage(SKCanvas canvas, Page page)
     {
-        DrawPaper(canvas, page.Underlay);
+        UnderlayRenderer.DrawPaper(canvas, page.Underlay);
         canvas.Save();
         canvas.ClipRect(new SKRect(0, 0, Page.WidthMm, Page.HeightMm));
-        DrawUnderlay(canvas, page.Underlay);
+        UnderlayRenderer.Draw(canvas, page.Underlay, page.Date);
 
         // 이미지는 언더레이 위, 필기 아래 (기획서 3.4)
         foreach (var img in page.Images) DrawImage(canvas, img);
@@ -163,32 +163,6 @@ public sealed class PageRenderer : IDisposable
 
     /// <summary>회전 손잡이가 위쪽 가장자리에서 떨어진 거리 (mm). 화면에서 손잡이 3개 크기만큼.</summary>
     public static float RotateHandleOffsetMm(PageLayout layout, float handleRadiusPx) => handleRadiusPx * 3f / layout.Scale;
-
-    private static void DrawPaper(SKCanvas canvas, Underlay u)
-    {
-        using var shadow = new SKPaint { Color = new SKColor(0, 0, 0, 60), IsAntialias = true };
-        canvas.DrawRect(1.2f, 1.2f, Page.WidthMm, Page.HeightMm, shadow);
-        using var paper = new SKPaint { Color = new SKColor(u.PaperColor), IsAntialias = true };
-        canvas.DrawRect(0, 0, Page.WidthMm, Page.HeightMm, paper);
-    }
-
-    private static void DrawUnderlay(SKCanvas canvas, Underlay u)
-    {
-        if (u.Type == UnderlayType.Blank) return;
-
-        using var line = new SKPaint
-        {
-            Color = new SKColor(u.LineColor),
-            StrokeWidth = 0.2f,
-            IsAntialias = true,
-            Style = SKPaintStyle.Stroke,
-        };
-
-        // TODO: College / Manuscript / PictureDiary 는 4단계(꾸미기)에서 구현. 지금은 줄 노트로 대체.
-        const float top = 20f, side = 10f;
-        for (var y = top; y <= Page.HeightMm - 10f; y += u.LineGapMm)
-            canvas.DrawLine(side, y, Page.WidthMm - side, y, line);
-    }
 
     public void Dispose()
     {

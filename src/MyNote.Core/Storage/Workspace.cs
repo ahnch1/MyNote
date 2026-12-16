@@ -22,6 +22,7 @@ public sealed class Workspace
     private readonly HashSet<string> _staleThumbs = new();
     private readonly HashSet<string> _savedAssets = new(StringComparer.OrdinalIgnoreCase);
     private string? _savedManifestKey;
+    private int _savedCoverVersion = -1;
     private bool _dirty;
 
     private Workspace(string sourcePath, string workDir)
@@ -81,7 +82,6 @@ public sealed class Workspace
         {
             nb = Notebook.CreateNew(newTitle ?? Path.GetFileNameWithoutExtension(full));
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            AtomicFile.WriteAllBytes(ws.EntryPath(DnoteEntries.Cover), NotebookSerializer.Cover());
             ws.Pack(nb);
         }
 
@@ -104,6 +104,13 @@ public sealed class Workspace
             AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.PageJson(page.Id)), NotebookSerializer.PageJson(page));
             _savedVersions[page.Id] = page.Version;
             _staleThumbs.Add(page.Id);
+            changed = true;
+        }
+
+        if (nb.CoverVersion != _savedCoverVersion)
+        {
+            SaveCover(nb.Cover);
+            _savedCoverVersion = nb.CoverVersion;
             changed = true;
         }
 
@@ -168,8 +175,25 @@ public sealed class Workspace
         }
     }
 
+    /// <summary>커버 이미지를 먼저 쓰고 cover.json을 바꾼 뒤, 쓰지 않는 예전 커버 이미지를 지운다.</summary>
+    private void SaveCover(Cover cover)
+    {
+        if (cover.Image is { } img && !File.Exists(EntryPath(DnoteEntries.CoverImage(img.Name))))
+            AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.CoverImage(img.Name)), img.Data);
+        AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Cover), NotebookSerializer.Cover(cover));
+
+        var dir = Path.Combine(WorkDir, DnoteEntries.CoverDir);
+        foreach (var file in Directory.GetFiles(dir))
+        {
+            var name = Path.GetFileName(file);
+            if (name == Path.GetFileName(DnoteEntries.Cover) || name == cover.Image?.Name) continue;
+            File.Delete(file);
+        }
+    }
+
     private void MarkAllSaved(Notebook nb)
     {
+        _savedCoverVersion = nb.CoverVersion;
         _savedAssets.Clear();
         foreach (var img in nb.Pages.SelectMany(p => p.Images)) _savedAssets.Add(img.Asset.Name);
         _savedVersions.Clear();
@@ -178,7 +202,7 @@ public sealed class Workspace
     }
 
     private static string ManifestKey(Notebook nb) =>
-        nb.Title + "\n" + nb.DefaultUnderlay + "\n" + string.Join(",", nb.Pages.Select(p => p.Id));
+        nb.Version + "\n" + string.Join(",", nb.Pages.Select(p => p.Id));
 
     private string EntryPath(string entry) => Path.Combine(WorkDir, entry.Replace('/', Path.DirectorySeparatorChar));
 

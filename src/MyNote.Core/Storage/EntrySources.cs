@@ -35,6 +35,8 @@ public static class DnoteEntries
 {
     public const string Manifest = "manifest.json";
     public const string Cover = "cover/cover.json";
+    public const string CoverDir = "cover";
+    public static string CoverImage(string name) => $"cover/{name}";
     public static string PageJson(string pageId) => $"pages/{pageId}.json";
     public static string Ink(string pageId) => $"pages/{pageId}.ink";
     public static string Thumb(string pageId) => $"thumbs/{pageId}.webp";

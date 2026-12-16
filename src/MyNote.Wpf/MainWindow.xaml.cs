@@ -565,6 +565,34 @@ public partial class MainWindow : Window
         }
     }
 
+    // ================= 꾸미기 (기획서 4단계) =================
+
+    private void OnShelf(object sender, RoutedEventArgs e)
+    {
+        if (!PackNow()) return; // 책장의 쪽수·커버가 최신이 되도록
+        var shelf = new ShelfWindow(this, _library.List(), _ws.SourcePath);
+        if (!shelf.ShowDialog()) return;
+        if (shelf.CreateNew) OnNewNotebook(sender, e);
+        else if (shelf.SelectedPath is { } path && !string.Equals(System.IO.Path.GetFullPath(path), _ws.SourcePath, StringComparison.OrdinalIgnoreCase))
+            SwitchNotebook(() => _library.Open(path));
+    }
+
+    private void OnCover(object sender, RoutedEventArgs e)
+    {
+        var nb = _nb.Notebook;
+        var dlg = new CoverWindow(this, nb.Cover, nb.Title, nb.CreatedAt.Year);
+        if (!dlg.ShowDialog()) return;
+        _nb.SetCover(dlg.Result);
+        _nb.Rename(dlg.TitleText);
+    }
+
+    private void OnUnderlay(object sender, RoutedEventArgs e)
+    {
+        if (_session.IsBusy) return;
+        var dlg = new UnderlayWindow(this, _nb.CurrentPage.Underlay, _nb.CurrentPage.Date);
+        if (dlg.ShowDialog()) _nb.ApplyUnderlay(dlg.Result, dlg.AllPages, dlg.AsDefault);
+    }
+
     private void OnNewNotebook(object sender, RoutedEventArgs e)
     {
         var dlg = new SaveFileDialog

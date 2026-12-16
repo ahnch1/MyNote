@@ -82,6 +82,42 @@ public sealed class NotebookSession : IDisposable
         return true;
     }
 
+    /// <summary>
+    /// 속지 적용. 이 페이지만 또는 모든 페이지에. 페이지마다 실행 취소 기록에 남는다.
+    /// asDefault면 앞으로 추가하는 페이지에도 쓴다.
+    /// </summary>
+    public void ApplyUnderlay(Underlay underlay, bool allPages, bool asDefault)
+    {
+        if (Editor.IsBusy) return;
+        if (allPages)
+        {
+            foreach (var page in Notebook.Pages)
+            {
+                if (page == CurrentPage || page.Underlay == underlay) continue;
+                if (!_histories.TryGetValue(page, out var h)) _histories[page] = h = new UndoStack();
+                h.Push(new UnderlayEdit(page.Underlay, underlay));
+                page.Underlay = underlay;
+            }
+        }
+        Editor.SetUnderlay(underlay);
+        if (asDefault) Notebook.DefaultUnderlay = underlay;
+        PagesChanged?.Invoke();
+    }
+
+    public void SetCover(Cover cover)
+    {
+        Notebook.Cover = cover;
+        PagesChanged?.Invoke();
+    }
+
+    public void Rename(string title)
+    {
+        title = title.Trim();
+        if (title.Length == 0 || title == Notebook.Title) return;
+        Notebook.Title = title;
+        PagesChanged?.Invoke();
+    }
+
     public void SetPageDate(DateOnly date)
     {
         CurrentPage.Date = date;

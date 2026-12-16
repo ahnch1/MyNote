@@ -328,6 +328,16 @@ public sealed class EditorSession : IDisposable
         return img;
     }
 
+    /// <summary>이 페이지의 속지를 바꾼다. 필기와 이미지는 그대로 (기획서 6.2). 실행 취소된다.</summary>
+    public void SetUnderlay(Underlay underlay)
+    {
+        if (IsBusy || underlay == Page.Underlay) return;
+        History.Push(new UnderlayEdit(Page.Underlay, underlay));
+        Page.Underlay = underlay;
+        Invalidated?.Invoke();
+        StateChanged?.Invoke();
+    }
+
     public void DeleteSelectedImage()
     {
         if (IsBusy || SelectedImage is not { } img) return;

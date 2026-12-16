@@ -13,6 +13,8 @@ internal sealed class ManifestDto
     public string Title { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
     public string DefaultUnderlay { get; set; } = "lined";
+    /// <summary>기본 속지의 조절값 (없으면 그 종류의 기본값).</summary>
+    public UnderlayDto? DefaultUnderlayStyle { get; set; }
     public List<string> PageOrder { get; set; } = new();
 }
 
@@ -31,6 +33,8 @@ internal sealed class UnderlayDto
     public float LineGapMm { get; set; } = 8f;
     public string? LineColor { get; set; }
     public string? PaperColor { get; set; }
+    public float? PictureRatio { get; set; }
+    public float? CellMm { get; set; }
 }
 
 /// <summary>페이지 위 이미지. asset은 assets/ 안의 파일 이름, 좌표는 mm, 회전은 도, z는 쌓이는 순서.</summary>
@@ -45,11 +49,17 @@ internal sealed class ImageDto
     public int Z { get; set; }
 }
 
-/// <summary>6.1 커버 디자인에서 확장.</summary>
+/// <summary>커버 (기획서 6.1). image는 cover/ 안의 파일 이름.</summary>
 internal sealed class CoverDto
 {
     public string Style { get; set; } = "solid";
     public string Color { get; set; } = "#386156";
+    public string? PatternColor { get; set; }
+    public string? Label { get; set; }
+    public string? LabelColor { get; set; }
+    public bool? ShowYear { get; set; }
+    public int? Year { get; set; }
+    public string? Image { get; set; }
 }
 
 /// <summary>작업 폴더 상태 (zip에는 넣지 않음).</summary>

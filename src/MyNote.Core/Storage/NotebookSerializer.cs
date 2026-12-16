@@ -4,12 +4,33 @@ using MyNote.Core.Model;
 
 namespace MyNote.Core.Storage;
 
-public sealed record NotebookInfo(string Id, string Title, int PageCount, DateTimeOffset CreatedAt);
+public sealed record NotebookInfo(string Id, string Title, int PageCount, DateTimeOffset CreatedAt, Cover Cover)
+{
+    public int CoverYear => Cover.Year ?? CreatedAt.Year;
+}
 
 /// <summary>노트북 ↔ .dnote 항목(manifest.json, pages/*.json, pages/*.ink, assets/*).</summary>
 public static class NotebookSerializer
 {
     public const int FormatVersion = 1;
+
+    private static readonly (CoverStyle Style, string Id)[] CoverStyleIds =
+    [
+        (CoverStyle.Solid, "solid"),
+        (CoverStyle.Stripe, "stripe"),
+        (CoverStyle.Dot, "dot"),
+        (CoverStyle.Check, "check"),
+        (CoverStyle.Leather, "leather"),
+        (CoverStyle.Cloth, "cloth"),
+        (CoverStyle.Image, "image"),
+    ];
+
+    private static readonly (LabelPosition Pos, string Id)[] LabelIds =
+    [
+        (LabelPosition.Top, "top"),
+        (LabelPosition.Center, "center"),
+        (LabelPosition.Bottom, "bottom"),
+    ];
 
     private static readonly (UnderlayType Type, string Id)[] UnderlayIds =
     [
@@ -18,6 +39,19 @@ public static class NotebookSerializer
         (UnderlayType.College, "college"),
         (UnderlayType.Manuscript, "manuscript"),
         (UnderlayType.PictureDiary, "pictureDiary"),
+        (UnderlayType.BlankDate, "blankDate"),
+        (UnderlayType.KeywordLeft, "keywordLeft"),
+        (UnderlayType.KeywordRight, "keywordRight"),
+        (UnderlayType.Monthly, "monthly"),
+        (UnderlayType.Daily, "daily"),
+        (UnderlayType.Weekly, "weekly"),
+        (UnderlayType.Checklist, "checklist"),
+        (UnderlayType.Grid, "grid"),
+        (UnderlayType.Grid10, "grid10"),
+        (UnderlayType.DotGrid, "dotGrid"),
+        (UnderlayType.Dictation, "dictation"),
+        (UnderlayType.Envelope, "envelope"),
+        (UnderlayType.Meeting, "meeting"),
     ];
 
     // ---------------- 쓰기 ----------------
@@ -28,23 +62,28 @@ public static class NotebookSerializer
         Id = nb.Id,
         Title = nb.Title,
         CreatedAt = nb.CreatedAt,
-        DefaultUnderlay = UnderlayId(nb.DefaultUnderlay),
+        DefaultUnderlay = UnderlayId(nb.DefaultUnderlay.Type),
+        DefaultUnderlayStyle = ToDto(nb.DefaultUnderlay),
         PageOrder = nb.Pages.Select(p => p.Id).ToList(),
     }, DnoteJsonContext.Pretty.ManifestDto);
 
-    public static byte[] Cover() => JsonSerializer.SerializeToUtf8Bytes(new CoverDto(), DnoteJsonContext.Pretty.CoverDto);
+    public static byte[] Cover(Cover c) => JsonSerializer.SerializeToUtf8Bytes(new CoverDto
+    {
+        Style = CoverStyleIds.First(x => x.Style == c.Style).Id,
+        Color = ColorHex(c.Color),
+        PatternColor = ColorHex(c.PatternColor),
+        Label = LabelIds.First(x => x.Pos == c.Label).Id,
+        LabelColor = ColorHex(c.LabelColor),
+        ShowYear = c.ShowYear,
+        Year = c.Year,
+        Image = c.Image?.Name,
+    }, DnoteJsonContext.Pretty.CoverDto);
 
     public static byte[] PageJson(Page page) => JsonSerializer.SerializeToUtf8Bytes(new PageDto
     {
         Id = page.Id,
         Date = page.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-        Underlay = new UnderlayDto
-        {
-            Type = UnderlayId(page.Underlay.Type),
-            LineGapMm = page.Underlay.LineGapMm,
-            LineColor = ColorHex(page.Underlay.LineColor),
-            PaperColor = ColorHex(page.Underlay.PaperColor),
-        },
+        Underlay = ToDto(page.Underlay),
         Images = page.Images.Select((img, z) => new ImageDto
         {
             Asset = img.Asset.Name,
@@ -65,7 +104,7 @@ public static class NotebookSerializer
     public static NotebookInfo ReadInfo(IEntrySource src)
     {
         var m = ReadManifest(src);
-        return new NotebookInfo(m.Id, m.Title, m.PageOrder.Count, m.CreatedAt);
+        return new NotebookInfo(m.Id, m.Title, m.PageOrder.Count, m.CreatedAt, ReadCover(src));
     }
 
     public static Notebook Read(IEntrySource src)
@@ -76,7 +115,8 @@ public static class NotebookSerializer
             Id = m.Id,
             Title = m.Title,
             CreatedAt = m.CreatedAt,
-            DefaultUnderlay = ParseUnderlay(m.DefaultUnderlay),
+            DefaultUnderlay = m.DefaultUnderlayStyle is { } du ? FromDto(du) : Underlay.Defaults(ParseUnderlay(m.DefaultUnderlay)),
+            Cover = ReadCover(src),
         };
 
         var assets = new Dictionary<string, ImageAsset?>(); // 여러 페이지가 같은 이미지를 쓰면 한 번만 읽는다
@@ -88,11 +128,7 @@ public static class NotebookSerializer
             {
                 Id = id,
                 Date = DateOnly.ParseExact(dto.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture),
-                Underlay = new Underlay(
-                    ParseUnderlay(dto.Underlay.Type),
-                    dto.Underlay.LineGapMm,
-                    ParseColor(dto.Underlay.LineColor) ?? new Underlay().LineColor,
-                    ParseColor(dto.Underlay.PaperColor) ?? new Underlay().PaperColor),
+                Underlay = FromDto(dto.Underlay),
             };
 
             var ink = src.Read("pages/" + (string.IsNullOrEmpty(dto.InkFile) ? Path.GetFileName(DnoteEntries.Ink(id)) : dto.InkFile));
@@ -116,6 +152,59 @@ public static class NotebookSerializer
 
         if (nb.Pages.Count == 0) nb.Pages.Add(nb.NewPage());
         return nb;
+    }
+
+    /// <summary>cover.json이 없거나 망가졌으면 기본 커버.</summary>
+    public static Cover ReadCover(IEntrySource src)
+    {
+        try
+        {
+            var bytes = src.Read(DnoteEntries.Cover);
+            if (bytes is null) return new Cover();
+            var d = JsonSerializer.Deserialize(bytes, DnoteJsonContext.Pretty.CoverDto);
+            if (d is null) return new Cover();
+            var def = new Cover();
+            ImageAsset? image = null;
+            if (d.Image is { } name && DnoteEntries.IsSafeAssetName(name) && src.Read(DnoteEntries.CoverImage(name)) is { } data)
+                image = TryLoadAsset(name, data);
+            var style = Array.Find(CoverStyleIds, x => x.Id == d.Style) is { Id: not null } s ? s.Style : CoverStyle.Solid;
+            if (style == CoverStyle.Image && image is null) style = CoverStyle.Solid;
+            return new Cover(
+                style,
+                ParseColor(d.Color) ?? def.Color,
+                ParseColor(d.PatternColor) ?? def.PatternColor,
+                Array.Find(LabelIds, x => x.Id == d.Label) is { Id: not null } l ? l.Pos : def.Label,
+                ParseColor(d.LabelColor) ?? def.LabelColor,
+                d.ShowYear ?? true,
+                d.Year is > 0 and < 10000 ? d.Year : null,
+                image);
+        }
+        catch (JsonException)
+        {
+            return new Cover();
+        }
+    }
+
+    private static UnderlayDto ToDto(Underlay u) => new()
+    {
+        Type = UnderlayId(u.Type),
+        LineGapMm = u.LineGapMm,
+        LineColor = ColorHex(u.LineColor),
+        PaperColor = ColorHex(u.PaperColor),
+        PictureRatio = u.Type == UnderlayType.PictureDiary ? u.PictureRatio : null,
+        CellMm = u.Type == UnderlayType.PictureDiary ? u.CellMm : null,
+    };
+
+    private static Underlay FromDto(UnderlayDto d)
+    {
+        var def = Underlay.Defaults(ParseUnderlay(d.Type));
+        return new Underlay(
+            def.Type,
+            d.LineGapMm,
+            ParseColor(d.LineColor) ?? def.LineColor,
+            ParseColor(d.PaperColor) ?? def.PaperColor,
+            d.PictureRatio ?? def.PictureRatio,
+            d.CellMm ?? def.CellMm).Clamped();
     }
 
     private static ImageAsset? TryLoadAsset(string name, byte[] data)

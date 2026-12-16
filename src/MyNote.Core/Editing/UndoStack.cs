@@ -118,3 +118,10 @@ public sealed class PlaceImageEdit(PageImage image, ImagePlacement before, Image
     public void Undo(Page page) => image.Placement = before;
     public void Redo(Page page) => image.Placement = after;
 }
+
+/// <summary>속지 바꾸기.</summary>
+public sealed class UnderlayEdit(Underlay before, Underlay after) : IEdit
+{
+    public void Undo(Page page) => page.Underlay = before;
+    public void Redo(Page page) => page.Underlay = after;
+}
