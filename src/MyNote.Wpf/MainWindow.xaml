@@ -88,6 +88,34 @@
             <TextBlock x:Name="Status" />
         </StatusBar>
 
+        <!-- 아래쪽 막대: 노트 파일 │ ‹ 3 / 12 › ＋ │ 날짜, 페이지 삭제 (기획서 4장) -->
+        <Border DockPanel.Dock="Bottom" Background="#F3F1EC" BorderBrush="#DDD6CA" BorderThickness="0,1,0,0" Padding="6,4">
+            <Grid>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                    <Button Content="새 노트" Click="OnNewNotebook" />
+                    <Button Content="열기" Click="OnOpenNotebook" />
+                    <Button Content="다른 이름으로 저장" Click="OnSaveAs" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button x:Name="PrevButton" Content="‹" FontSize="16" Width="36" ToolTip="이전 페이지 (PageUp, ←)" Click="OnPrevPage" />
+                    <TextBlock x:Name="PageLabel" Width="80" TextAlignment="Center" VerticalAlignment="Center" FontSize="14" />
+                    <Button x:Name="NextButton" Content="›" FontSize="16" Width="36" ToolTip="다음 페이지 (PageDown, →)" Click="OnNextPage" />
+                    <Button Content="＋" FontSize="14" Width="36" ToolTip="현재 페이지 뒤에 추가" Click="OnAddPage" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <DatePicker x:Name="PageDate" VerticalAlignment="Center" Width="130" SelectedDateChanged="OnPageDateChanged" />
+                    <Button x:Name="DeletePageButton" Content="페이지 삭제" Click="OnDeletePage" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border x:Name="UndoDeleteBar" DockPanel.Dock="Bottom" Visibility="Collapsed" Background="#3A3A3A" Padding="10,5">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock Text="페이지를 삭제했습니다." Foreground="White" VerticalAlignment="Center" />
+                <Button Content="되돌리기" Margin="14,0,0,0" Click="OnUndoDelete" />
+            </StackPanel>
+        </Border>
+
         <skia:SKElement x:Name="Canvas" PaintSurface="OnPaintSurface" />
     </DockPanel>
 </Window>

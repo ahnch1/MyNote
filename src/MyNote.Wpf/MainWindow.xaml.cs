@@ -9,7 +9,10 @@ using MyNote.Core.Brushes;
 using MyNote.Core.Editing;
 using MyNote.Core.Model;
 using MyNote.Core.Rendering;
+using MyNote.Core.Storage;
+using Microsoft.Win32;
 using SkiaSharp.Views.Desktop;
+using System.Windows.Threading;
 
 namespace MyNote.Wpf;
 
@@ -29,7 +32,14 @@ public partial class MainWindow : Window
         (LineType.DashDotFollow, "—• 대시-점"),
     ];
 
-    private readonly EditorSession _session = new();
+    private readonly NotebookLibrary _library;
+    private readonly NotebookSession _nb;
+    private Workspace _ws;
+    private string? _notice;
+    private readonly DispatcherTimer _autosave = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private readonly DispatcherTimer _undoDeleteTimer = new() { Interval = TimeSpan.FromSeconds(6) };
+
+    private EditorSession _session => _nb.Editor;
     private readonly Dictionary<BrushCategory, ToggleButton> _categoryButtons = new();
     private readonly List<(Border Swatch, uint Color)> _paletteSwatches = new();
     private float _dpiScale = 1f;
@@ -38,6 +48,15 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        // 노트는 문서\MyNote, 작업 폴더는 %LOCALAPPDATA%\MyNote\work
+        _library = new NotebookLibrary(
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "MyNote"),
+            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MyNote", "work"));
+        var opened = _library.OpenLastOrNew("내 노트");
+        _ws = opened.Workspace;
+        _nb = new NotebookSession(opened.Notebook, _library.LastPageIndex);
+        if (opened.Recovered) _notice = "지난번에 묶지 못한 내용을 복구했습니다.";
+
         InitializeComponent();
         BuildToolbar();
         BuildSettings();
@@ -52,8 +71,23 @@ public partial class MainWindow : Window
 
         _session.Invalidated += () => Canvas.InvalidateVisual();
         _session.StateChanged += RefreshUi;
-        Closed += (_, _) => _session.Dispose();
+        _session.StateChanged += ScheduleSave;
+        _nb.PagesChanged += () =>
+        {
+            RefreshPageBar();
+            RefreshUi();
+            ScheduleSave();
+            _library.RememberPage(_nb.CurrentIndex);
+        };
+
+        _autosave.Tick += (_, _) => { _autosave.Stop(); SaveWork(); };
+        _undoDeleteTimer.Tick += (_, _) => { _undoDeleteTimer.Stop(); UndoDeleteBar.Visibility = Visibility.Collapsed; };
+        CompositionTarget.Rendering += (_, _) => { if (_session.IsAnimating) Canvas.InvalidateVisual(); };
+        Closing += (_, _) => { _autosave.Stop(); PackNow(); };
+        Closed += (_, _) => _nb.Dispose();
+
         RefreshUi();
+        RefreshPageBar();
     }
 
     // ================= 도구 막대 =================
@@ -188,8 +222,9 @@ public partial class MainWindow : Window
             foreach (var r in _settingRefreshers) r();
 
             var tool = eraser ? "지우개" : t.CurrentInfo.Name;
-            Status.Text = $"{tool} · 획 {_session.Page.Strokes.Count}개 · 마지막 필압 {_session.LastPressure:0.00}"
-                          + "   |   1~6 브러시, E 지우개, Ctrl+Z/Y";
+            Status.Text = (_notice is null ? "" : _notice + "   |   ")
+                          + $"{tool} · 획 {_session.Page.Strokes.Count}개 · 마지막 필압 {_session.LastPressure:0.00}"
+                          + "   |   1~6 브러시, E 지우개, Ctrl+Z/Y, PageUp/PageDown 넘김";
         }
         finally
         {
@@ -337,15 +372,170 @@ public partial class MainWindow : Window
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if (Keyboard.FocusedElement is TextBox) return; // 날짜 입력 중
         var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
         if (ctrl && e.Key == Key.Z && !shift) _session.Undo();
         else if (ctrl && (e.Key == Key.Y || (e.Key == Key.Z && shift))) _session.Redo();
         else if (!ctrl && e.Key == Key.E) _session.Tools.SelectEraser();
         else if (!ctrl && e.Key is >= Key.D1 and <= Key.D6) _session.Tools.SelectBrush((BrushKind)(e.Key - Key.D1));
+        else if (e.Key is Key.PageDown or Key.Right) OnNextPage(this, e);
+        else if (e.Key is Key.PageUp or Key.Left) OnPrevPage(this, e);
         else return;
         e.Handled = true;
     }
+
+    // ================= 페이지 =================
+
+    private void RefreshPageBar()
+    {
+        Title = $"{_nb.Notebook.Title} — MyNote (WPF 테스트)";
+        PageLabel.Text = $"{_nb.CurrentIndex + 1} / {_nb.PageCount}";
+        PrevButton.IsEnabled = !_nb.IsFirstPage;
+        DeletePageButton.IsEnabled = _nb.CanDeletePage;
+        if (!_nb.CanUndoDelete) UndoDeleteBar.Visibility = Visibility.Collapsed;
+
+        _syncing = true;
+        PageDate.SelectedDate = _nb.CurrentPage.Date.ToDateTime(TimeOnly.MinValue);
+        _syncing = false;
+    }
+
+    private void OnPrevPage(object sender, RoutedEventArgs e) => _nb.Prev();
+
+    /// <summary>마지막 페이지에서 한 번 더 넘기면 페이지 추가를 제안한다 (기획서 3.5).</summary>
+    private void OnNextPage(object sender, RoutedEventArgs e)
+    {
+        if (!_nb.IsLastPage)
+        {
+            _nb.Next();
+            return;
+        }
+        if (MessageBox.Show(this, "마지막 페이지입니다. 새 페이지를 추가할까요?", "페이지 추가",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            _nb.AddPageAfterCurrent();
+    }
+
+    private void OnAddPage(object sender, RoutedEventArgs e) => _nb.AddPageAfterCurrent();
+
+    private void OnDeletePage(object sender, RoutedEventArgs e)
+    {
+        if (!_nb.CanDeletePage) return;
+        if (MessageBox.Show(this, $"{_nb.CurrentIndex + 1}쪽을 삭제할까요?\n삭제한 직후에는 되돌릴 수 있습니다.", "페이지 삭제",
+                MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+            return;
+        if (!_nb.DeleteCurrentPage()) return;
+        UndoDeleteBar.Visibility = Visibility.Visible;
+        _undoDeleteTimer.Stop();
+        _undoDeleteTimer.Start();
+    }
+
+    private void OnUndoDelete(object sender, RoutedEventArgs e)
+    {
+        _nb.UndoDelete();
+        UndoDeleteBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnPageDateChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_syncing || PageDate.SelectedDate is not { } d) return;
+        _nb.SetPageDate(DateOnly.FromDateTime(d));
+    }
+
+    // ================= 노트 파일 =================
+
+    private const string FileFilter = "MyNote 노트 (*.dnote)|*.dnote";
+
+    /// <summary>바뀐 페이지를 작업 폴더에 저장 (획을 끝내고 잠시 뒤).</summary>
+    private void ScheduleSave()
+    {
+        _autosave.Stop();
+        _autosave.Start();
+    }
+
+    private void SaveWork()
+    {
+        try { _ws.Flush(_nb.Notebook); }
+        catch (Exception ex) { ShowError("자동 저장에 실패했습니다.", ex); }
+    }
+
+    /// <summary>.dnote로 묶기 (노트를 닫거나 바꿀 때).</summary>
+    private bool PackNow()
+    {
+        try
+        {
+            _ws.Pack(_nb.Notebook);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowError("노트 파일을 저장하지 못했습니다. 작업 내용은 다음 실행 때 복구됩니다.", ex);
+            return false;
+        }
+    }
+
+    private void SwitchNotebook(Func<OpenResult> open, Action<Notebook>? afterOpen = null)
+    {
+        if (_session.IsBusy) return;
+        _autosave.Stop();
+        PackNow();
+        try
+        {
+            var r = open();
+            _ws = r.Workspace;
+            afterOpen?.Invoke(r.Notebook);
+            _notice = r.Recovered ? "지난번에 묶지 못한 내용을 복구했습니다." : null;
+            _nb.Open(r.Notebook);
+        }
+        catch (Exception ex)
+        {
+            ShowError("노트를 열 수 없습니다.", ex);
+        }
+    }
+
+    private void OnNewNotebook(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "새 노트",
+            Filter = FileFilter,
+            InitialDirectory = _library.NotebooksDir,
+            FileName = System.IO.Path.GetFileNameWithoutExtension(_library.UniquePath("새 노트")),
+            OverwritePrompt = false, // 이미 있는 파일을 고르면 덮어쓰지 않고 그 노트를 연다
+        };
+        if (dlg.ShowDialog(this) == true) SwitchNotebook(() => _library.Open(dlg.FileName));
+    }
+
+    private void OnOpenNotebook(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Title = "노트 열기", Filter = FileFilter, InitialDirectory = _library.NotebooksDir };
+        if (dlg.ShowDialog(this) == true) SwitchNotebook(() => _library.Open(dlg.FileName));
+    }
+
+    private void OnSaveAs(object sender, RoutedEventArgs e)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "다른 이름으로 저장",
+            Filter = FileFilter,
+            InitialDirectory = System.IO.Path.GetDirectoryName(_ws.SourcePath),
+            FileName = System.IO.Path.GetFileNameWithoutExtension(_ws.SourcePath) + " 사본",
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        var dest = System.IO.Path.GetFullPath(dlg.FileName);
+        if (string.Equals(dest, _ws.SourcePath, StringComparison.OrdinalIgnoreCase)) return;
+        if (!PackNow()) return;
+
+        var source = _ws.SourcePath;
+        SwitchNotebook(() =>
+        {
+            System.IO.File.Copy(source, dest, overwrite: true);
+            return _library.Open(dest);
+        }, nb => nb.Title = System.IO.Path.GetFileNameWithoutExtension(dest));
+        ScheduleSave();
+    }
+
+    private void ShowError(string message, Exception ex) =>
+        MessageBox.Show(this, $"{message}\n\n{ex.Message}", "MyNote", MessageBoxButton.OK, MessageBoxImage.Error);
 
     private static Color ToWpf(uint argb) =>
         Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);

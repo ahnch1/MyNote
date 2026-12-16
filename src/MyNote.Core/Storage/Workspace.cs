@@ -1,0 +1,183 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MyNote.Core.Model;
+using MyNote.Core.Rendering;
+
+namespace MyNote.Core.Storage;
+
+public sealed record OpenResult(Workspace Workspace, Notebook Notebook, bool Recovered);
+
+/// <summary>
+/// 기획서 5장 저장 방식.
+/// - 편집 중에는 작업 폴더(압축을 푼 상태)에 바뀐 페이지만 자동 저장한다 (<see cref="Flush"/>).
+/// - 노트를 닫거나 앱이 백그라운드로 갈 때 .dnote로 묶는다 (<see cref="Pack"/>).
+/// - 묶지 못하고 꺼졌으면, 다음에 열 때 작업 폴더에서 복구한다 (<see cref="OpenOrRecover"/>).
+/// </summary>
+public sealed class Workspace
+{
+    public const string SessionFileName = "session.json";
+
+    private readonly Dictionary<string, int> _savedVersions = new();
+    private readonly HashSet<string> _staleThumbs = new();
+    private string? _savedManifestKey;
+    private bool _dirty;
+
+    private Workspace(string sourcePath, string workDir)
+    {
+        SourcePath = sourcePath;
+        WorkDir = workDir;
+    }
+
+    /// <summary>.dnote 파일 경로</summary>
+    public string SourcePath { get; }
+
+    /// <summary>압축을 푼 작업 폴더</summary>
+    public string WorkDir { get; }
+
+    /// <summary>작업 폴더에는 저장됐지만 아직 .dnote로 묶지 않은 내용이 있음</summary>
+    public bool IsDirty => _dirty;
+
+    public static OpenResult OpenOrRecover(string dnotePath, string workRoot, string? newTitle = null)
+    {
+        var full = Path.GetFullPath(dnotePath);
+        var dir = Path.Combine(workRoot, "nb_" + Hash(full));
+        var ws = new Workspace(full, dir);
+
+        // 1) 지난번에 묶지 못한 작업분이 있으면 복구
+        var session = ws.ReadSession();
+        if (session is { Dirty: true } && string.Equals(session.SourcePath, full, StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(dir, DnoteEntries.Manifest)))
+        {
+            try
+            {
+                var recovered = NotebookSerializer.Read(new DirectoryEntrySource(dir));
+                ws.MarkAllSaved(recovered);
+                foreach (var p in recovered.Pages) ws._staleThumbs.Add(p.Id);
+                ws._dirty = true;
+                ws.Pack(recovered);
+                return new OpenResult(ws, recovered, Recovered: true);
+            }
+            catch (Exception)
+            {
+                // 작업 폴더가 망가졌으면 .dnote 파일에서 다시 연다
+            }
+        }
+
+        // 2) .dnote 파일을 작업 폴더에 풀어서 열기 (없으면 새로 만들기)
+        if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        Directory.CreateDirectory(dir);
+
+        Notebook nb;
+        if (File.Exists(full))
+        {
+            DnotePackage.ExtractTo(full, dir);
+            nb = NotebookSerializer.Read(new DirectoryEntrySource(dir));
+            ws.MarkAllSaved(nb);
+            ws.WriteSession();
+        }
+        else
+        {
+            nb = Notebook.CreateNew(newTitle ?? Path.GetFileNameWithoutExtension(full));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            AtomicFile.WriteAllBytes(ws.EntryPath(DnoteEntries.Cover), NotebookSerializer.Cover());
+            ws.Pack(nb);
+        }
+
+        return new OpenResult(ws, nb, Recovered: false);
+    }
+
+    /// <summary>바뀐 페이지와 페이지 순서만 작업 폴더에 저장한다.</summary>
+    public void Flush(Notebook nb)
+    {
+        var changed = false;
+
+        foreach (var page in nb.Pages)
+        {
+            if (_savedVersions.TryGetValue(page.Id, out var v) && v == page.Version) continue;
+            AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Ink(page.Id)), NotebookSerializer.Ink(page));
+            AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.PageJson(page.Id)), NotebookSerializer.PageJson(page));
+            _savedVersions[page.Id] = page.Version;
+            _staleThumbs.Add(page.Id);
+            changed = true;
+        }
+
+        var key = ManifestKey(nb);
+        if (key != _savedManifestKey)
+        {
+            AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Manifest), NotebookSerializer.Manifest(nb));
+            _savedManifestKey = key;
+
+            // manifest를 먼저 바꾼 뒤 지운 페이지 파일을 정리한다 (도중에 꺼져도 manifest와 파일이 어긋나지 않게)
+            var live = nb.Pages.Select(p => p.Id).ToHashSet();
+            foreach (var id in _savedVersions.Keys.Where(id => !live.Contains(id)).ToList())
+            {
+                DeleteEntry(DnoteEntries.Ink(id));
+                DeleteEntry(DnoteEntries.PageJson(id));
+                DeleteEntry(DnoteEntries.Thumb(id));
+                _savedVersions.Remove(id);
+                _staleThumbs.Remove(id);
+            }
+            changed = true;
+        }
+
+        if (changed && !_dirty)
+        {
+            _dirty = true;
+            WriteSession();
+        }
+    }
+
+    /// <summary>작업 폴더를 .dnote로 묶는다. 바뀐 페이지의 미리보기도 이때 만든다.</summary>
+    public void Pack(Notebook nb)
+    {
+        Flush(nb);
+        if (!_dirty && File.Exists(SourcePath)) return;
+
+        foreach (var page in nb.Pages)
+            if (_staleThumbs.Remove(page.Id))
+                AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Thumb(page.Id)), ThumbnailRenderer.RenderWebp(page));
+
+        DnotePackage.PackDirectory(WorkDir, SourcePath, name => name != SessionFileName);
+        _dirty = false;
+        WriteSession();
+    }
+
+    private void MarkAllSaved(Notebook nb)
+    {
+        _savedVersions.Clear();
+        foreach (var p in nb.Pages) _savedVersions[p.Id] = p.Version;
+        _savedManifestKey = ManifestKey(nb);
+    }
+
+    private static string ManifestKey(Notebook nb) =>
+        nb.Title + "\n" + nb.DefaultUnderlay + "\n" + string.Join(",", nb.Pages.Select(p => p.Id));
+
+    private string EntryPath(string entry) => Path.Combine(WorkDir, entry.Replace('/', Path.DirectorySeparatorChar));
+
+    private void DeleteEntry(string entry)
+    {
+        var p = EntryPath(entry);
+        if (File.Exists(p)) File.Delete(p);
+    }
+
+    private WorkSessionDto? ReadSession()
+    {
+        try
+        {
+            var p = Path.Combine(WorkDir, SessionFileName);
+            return File.Exists(p) ? JsonSerializer.Deserialize(File.ReadAllBytes(p), DnoteJsonContext.Pretty.WorkSessionDto) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void WriteSession() => AtomicFile.WriteAllBytes(Path.Combine(WorkDir, SessionFileName),
+        JsonSerializer.SerializeToUtf8Bytes(new WorkSessionDto { SourcePath = SourcePath, Dirty = _dirty, UpdatedAt = DateTimeOffset.Now },
+            DnoteJsonContext.Pretty.WorkSessionDto));
+
+    private static string Hash(string path) =>
+        Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant())))[..12].ToLowerInvariant();
+}

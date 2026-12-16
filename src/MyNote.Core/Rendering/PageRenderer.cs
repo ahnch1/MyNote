@@ -18,7 +18,7 @@ public sealed class PageRenderer : IDisposable
     private PageLayout _cacheLayout;
 
     public void Render(SKCanvas canvas, Page page, PageLayout layout, int widthPx, int heightPx,
-        Stroke? activeStroke = null, SKPoint? eraserMm = null, float eraserRadiusMm = 0f)
+        Stroke? activeStroke = null, SKPoint? eraserMm = null, float eraserRadiusMm = 0f, float offsetX = 0f)
     {
         if (!EnsureCache(page, layout, widthPx, heightPx))
         {
@@ -28,7 +28,7 @@ public sealed class PageRenderer : IDisposable
         else
         {
             canvas.Clear(DeskColor);
-            canvas.DrawSurface(_cache, 0, 0);
+            canvas.DrawSurface(_cache, offsetX, 0);
         }
 
         if (activeStroke is null && eraserMm is null) return;
@@ -54,6 +54,9 @@ public sealed class PageRenderer : IDisposable
 
         canvas.Restore();
     }
+
+    /// <summary>마지막으로 그린 화면(확정된 획까지). 페이지 넘김 애니메이션에 쓴다.</summary>
+    public SKImage? SnapshotCache() => _cache?.Snapshot();
 
     private bool EnsureCache(Page page, PageLayout layout, int w, int h)
     {

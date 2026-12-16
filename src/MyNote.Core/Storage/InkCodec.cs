@@ -1,0 +1,161 @@
+using System.Text;
+using MyNote.Core.Model;
+
+namespace MyNote.Core.Storage;
+
+/// <summary>
+/// 페이지 필기 획 이진 형식 (pages/p_{id}.ink). 완성된 그림이 아니라 원본 입력값을 저장한다.
+///
+/// <code>
+/// "DINK"  u16 버전  u8 점 크기(바이트)  i32 획 수
+/// 획마다:  u16 머리 길이 + 머리(브러시 id, 선 타입 id, 색, 굵기, 시드, 감도, 속도 강도, 무늬 3개)
+///          i32 점 수 + 점(x, y f32 mm, t u32 ms, 필압·기울기·방향 f32) × 점 수
+/// </code>
+/// 머리와 점은 길이를 함께 적어, 다음 버전에서 값을 덧붙여도 이전 앱이 아는 값만 읽고 나머지는 건너뛸 수 있다.
+/// 브러시·선 타입은 숫자가 아닌 이름으로 저장해 열거형 순서가 바뀌어도 안전하다.
+/// </summary>
+public static class InkCodec
+{
+    public const ushort Version = 1;
+    private const byte PointSize = 24;
+    private const int MaxStrokes = 1_000_000;
+    private const int MaxPoints = 10_000_000;
+    private static readonly byte[] Magic = "DINK"u8.ToArray();
+
+    private static readonly (BrushKind Kind, string Id)[] BrushIds =
+    [
+        (BrushKind.BallPen, "ballpen"),
+        (BrushKind.FountainPen, "fountainpen"),
+        (BrushKind.Pencil, "pencil"),
+        (BrushKind.Highlighter, "highlighter"),
+        (BrushKind.BrushPenFine, "brushpen_fine"),
+        (BrushKind.BrushPenThick, "brushpen_thick"),
+    ];
+
+    private static readonly (LineType Type, string Id)[] LineTypeIds =
+    [
+        (LineType.Solid, "solid"),
+        (LineType.DotFollow, "dot"),
+        (LineType.DashFollow, "dash"),
+        (LineType.DashDotFollow, "dashdot"),
+    ];
+
+    public static byte[] Encode(IReadOnlyList<Stroke> strokes)
+    {
+        using var ms = new MemoryStream();
+        Write(ms, strokes);
+        return ms.ToArray();
+    }
+
+    public static void Write(Stream stream, IReadOnlyList<Stroke> strokes)
+    {
+        using var w = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        w.Write(Magic);
+        w.Write(Version);
+        w.Write(PointSize);
+        w.Write(strokes.Count);
+
+        using var header = new MemoryStream();
+        foreach (var s in strokes)
+        {
+            header.SetLength(0);
+            using (var h = new BinaryWriter(header, Encoding.UTF8, leaveOpen: true))
+            {
+                h.Write(BrushIds.First(x => x.Kind == s.Brush).Id);
+                h.Write(LineTypeIds.First(x => x.Type == s.Line.Type).Id);
+                h.Write(s.Color);
+                h.Write(s.BaseWidthMm);
+                h.Write(s.Seed);
+                h.Write(s.PressureSensitivity);
+                h.Write(s.SpeedStrength);
+                h.Write(s.Line.DashLength);
+                h.Write(s.Line.Gap);
+                h.Write(s.Line.DotSize);
+            }
+            w.Write(checked((ushort)header.Length));
+            w.Write(header.GetBuffer(), 0, (int)header.Length);
+
+            w.Write(s.Points.Count);
+            foreach (var p in s.Points)
+            {
+                w.Write(p.X);
+                w.Write(p.Y);
+                w.Write((uint)Math.Clamp(p.TimeMs, 0, uint.MaxValue));
+                w.Write(p.Pressure);
+                w.Write(p.TiltRad);
+                w.Write(p.OrientationRad);
+            }
+        }
+    }
+
+    public static List<Stroke> Decode(byte[] data)
+    {
+        using var ms = new MemoryStream(data, writable: false);
+        return Read(ms);
+    }
+
+    public static List<Stroke> Read(Stream stream)
+    {
+        using var r = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        if (!r.ReadBytes(4).AsSpan().SequenceEqual(Magic)) throw new InvalidDataException("필기 데이터 형식이 아닙니다.");
+        var version = r.ReadUInt16();
+        if (version > Version) throw new InvalidDataException($"더 새로운 앱에서 만든 필기 데이터입니다 (버전 {version}).");
+        var pointSize = r.ReadByte();
+        if (pointSize < PointSize) throw new InvalidDataException("필기 데이터의 점 크기가 올바르지 않습니다.");
+
+        var count = r.ReadInt32();
+        if (count is < 0 or > MaxStrokes) throw new InvalidDataException("획 수가 올바르지 않습니다.");
+
+        var strokes = new List<Stroke>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var headerLen = r.ReadUInt16();
+            var header = r.ReadBytes(headerLen);
+            if (header.Length != headerLen) throw new EndOfStreamException();
+
+            Stroke stroke;
+            using (var h = new BinaryReader(new MemoryStream(header), Encoding.UTF8))
+            {
+                var brushId = h.ReadString();
+                var lineId = h.ReadString();
+                var color = h.ReadUInt32();
+                var width = h.ReadSingle();
+                var seed = h.ReadInt32();
+                var sensitivity = h.ReadSingle();
+                var speed = h.ReadSingle();
+                var dash = h.ReadSingle();
+                var gap = h.ReadSingle();
+                var dot = h.ReadSingle();
+                // 이후 버전이 덧붙인 값은 무시
+
+                stroke = new Stroke
+                {
+                    Brush = Array.Find(BrushIds, x => x.Id == brushId) is { Id: not null } b ? b.Kind : BrushKind.BallPen,
+                    Line = new LineStyle(Array.Find(LineTypeIds, x => x.Id == lineId) is { Id: not null } l ? l.Type : LineType.Solid, dash, gap, dot),
+                    Color = color,
+                    BaseWidthMm = width,
+                    Seed = seed,
+                    PressureSensitivity = sensitivity,
+                    SpeedStrength = speed,
+                };
+            }
+
+            var n = r.ReadInt32();
+            if (n is < 0 or > MaxPoints) throw new InvalidDataException("점 수가 올바르지 않습니다.");
+            stroke.Points.Capacity = n;
+            for (var j = 0; j < n; j++)
+            {
+                var x = r.ReadSingle();
+                var y = r.ReadSingle();
+                var t = r.ReadUInt32();
+                var pressure = r.ReadSingle();
+                var tilt = r.ReadSingle();
+                var orientation = r.ReadSingle();
+                if (pointSize > PointSize) r.ReadBytes(pointSize - PointSize);
+                stroke.Points.Add(new InkPoint(x, y, t, pressure, tilt, orientation));
+            }
+            strokes.Add(stroke);
+        }
+        return strokes;
+    }
+}

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using MyNote.Core.Geometry;
 using MyNote.Core.Input;
 using MyNote.Core.Model;
@@ -30,14 +31,53 @@ public sealed class EditorSession : IDisposable
     private RemoveStrokesEdit? _eraseEdit;
     private SKPoint? _eraserMm;
 
+    // 페이지 넘김 애니메이션
+    private const double TransitionSeconds = 0.24;
+    private SKImage? _transitionFrom;
+    private int _transitionDir;
+    private long _transitionStart;
+
     public EditorSession()
     {
         Tools.Changed += () => StateChanged?.Invoke();
     }
 
-    public Page Page { get; } = new();
+    public Page Page { get; private set; } = new();
     public ToolSettings Tools { get; } = new();
-    public UndoStack History { get; } = new();
+    public UndoStack History { get; private set; } = new();
+
+    /// <summary>페이지 넘김 애니메이션 중이면 true. 호스트는 다음 프레임을 다시 그려야 한다.</summary>
+    public bool IsAnimating => _transitionFrom is not null;
+
+    /// <summary>다른 페이지를 편집한다. 페이지마다 실행 취소 기록을 따로 둔다.</summary>
+    public void Load(Page page, UndoStack history)
+    {
+        _builder.Cancel();
+        _eraseEdit = null;
+        _eraserMm = null;
+        Page = page;
+        History = history;
+        Invalidated?.Invoke();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// 지금 화면을 보관해 두고, 다음 페이지가 밀려 들어오는 애니메이션을 시작한다. Load 전에 호출한다.
+    /// </summary>
+    /// <param name="direction">+1 = 다음 페이지(오른쪽에서 들어옴), -1 = 이전 페이지</param>
+    public void BeginPageTransition(int direction)
+    {
+        EndTransition();
+        _transitionFrom = _renderer.SnapshotCache();
+        _transitionDir = Math.Sign(direction);
+        _transitionStart = Stopwatch.GetTimestamp();
+    }
+
+    private void EndTransition()
+    {
+        _transitionFrom?.Dispose();
+        _transitionFrom = null;
+    }
 
     /// <summary>화면을 다시 그려야 할 때.</summary>
     public event Action? Invalidated;
@@ -57,6 +97,7 @@ public sealed class EditorSession : IDisposable
     {
         if (kind == PointerKind.Touch || _layout.Scale <= 0f) return false;
         if (IsBusy) return true;
+        EndTransition(); // 넘기는 중에 펜을 대면 바로 새 페이지에 쓴다
 
         LastPressure = pressure;
         if (kind == PointerKind.PenEraser || Tools.ActiveTool == Tool.Eraser)
@@ -183,8 +224,26 @@ public sealed class EditorSession : IDisposable
     public void Render(SKCanvas canvas, int widthPx, int heightPx, float marginPx)
     {
         _layout = PageLayout.Fit(widthPx, heightPx, marginPx);
+
+        if (_transitionFrom is not null)
+        {
+            var t = Stopwatch.GetElapsedTime(_transitionStart).TotalSeconds / TransitionSeconds;
+            if (t < 1)
+            {
+                var p = (float)(1 - Math.Pow(1 - t, 3)); // ease-out
+                _renderer.Render(canvas, Page, _layout, widthPx, heightPx, offsetX: _transitionDir * widthPx * (1 - p));
+                canvas.DrawImage(_transitionFrom, -_transitionDir * widthPx * p, 0, SKSamplingOptions.Default);
+                return;
+            }
+            EndTransition();
+        }
+
         _renderer.Render(canvas, Page, _layout, widthPx, heightPx, _builder.Current, _eraserMm, Tools.EraserRadiusMm);
     }
 
-    public void Dispose() => _renderer.Dispose();
+    public void Dispose()
+    {
+        EndTransition();
+        _renderer.Dispose();
+    }
 }

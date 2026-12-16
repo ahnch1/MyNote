@@ -1,0 +1,85 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace MyNote.Core.Storage;
+
+// .dnote 안의 JSON 형식 (기획서 5장). Android Release 빌드의 트리밍에도 안전하도록 소스 생성기를 쓴다.
+
+internal sealed class ManifestDto
+{
+    public int FormatVersion { get; set; }
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public string DefaultUnderlay { get; set; } = "lined";
+    public List<string> PageOrder { get; set; } = new();
+}
+
+internal sealed class PageDto
+{
+    public string Id { get; set; } = "";
+    public string Date { get; set; } = "";
+    public UnderlayDto Underlay { get; set; } = new();
+    public List<ImageDto> Images { get; set; } = new();
+    public string InkFile { get; set; } = "";
+}
+
+internal sealed class UnderlayDto
+{
+    public string Type { get; set; } = "lined";
+    public float LineGapMm { get; set; } = 8f;
+    public string? LineColor { get; set; }
+    public string? PaperColor { get; set; }
+}
+
+/// <summary>3단계(이미지)에서 사용. 지금은 빈 목록으로 저장한다.</summary>
+internal sealed class ImageDto
+{
+    public string Asset { get; set; } = "";
+    public float X { get; set; }
+    public float Y { get; set; }
+    public float W { get; set; }
+    public float H { get; set; }
+    public float Rotation { get; set; }
+    public int Z { get; set; }
+}
+
+/// <summary>6.1 커버 디자인에서 확장.</summary>
+internal sealed class CoverDto
+{
+    public string Style { get; set; } = "solid";
+    public string Color { get; set; } = "#386156";
+}
+
+/// <summary>작업 폴더 상태 (zip에는 넣지 않음).</summary>
+internal sealed class WorkSessionDto
+{
+    public string SourcePath { get; set; } = "";
+    public bool Dirty { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>앱 상태: 마지막으로 연 노트와 페이지.</summary>
+internal sealed class AppStateDto
+{
+    public string? LastOpenedPath { get; set; }
+    public int LastPageIndex { get; set; }
+}
+
+[JsonSerializable(typeof(ManifestDto))]
+[JsonSerializable(typeof(PageDto))]
+[JsonSerializable(typeof(CoverDto))]
+[JsonSerializable(typeof(WorkSessionDto))]
+[JsonSerializable(typeof(AppStateDto))]
+internal partial class DnoteJsonContext : JsonSerializerContext
+{
+    /// <summary>camelCase, 들여쓰기, 한글을 그대로 쓰는 설정.</summary>
+    public static DnoteJsonContext Pretty { get; } = new(new JsonSerializerOptions
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    });
+}

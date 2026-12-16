@@ -1,13 +1,17 @@
+using Android.Content;
 using Android.Content.PM;
 using Android.Graphics;
 using Android.Graphics.Drawables;
+using Android.OS;
 using Android.Views;
 using Android.Widget;
 using MyNote.Core.Brushes;
 using MyNote.Core.Editing;
 using MyNote.Core.Model;
 using MyNote.Core.Rendering;
+using MyNote.Core.Storage;
 using Color = Android.Graphics.Color;
+using Path = System.IO.Path;
 
 namespace MyNote.Android;
 
@@ -29,7 +33,18 @@ public class MainActivity : Activity
     private static readonly Color SelectedColor = Color.ParseColor("#D6E6DF");
     private static readonly Color SelectedStroke = Color.ParseColor("#386156");
 
-    private readonly EditorSession _session = new();
+    private const int RequestImport = 1;
+    private const int RequestExport = 2;
+
+    private NotebookLibrary _library = null!;
+    private NotebookSession _nb = null!;
+    private Workspace _ws = null!;
+    private EditorSession _session => _nb.Editor;
+
+    private readonly Handler _handler = new(Looper.MainLooper!);
+    private Java.Lang.Runnable _saveRunnable = null!, _hideUndoRunnable = null!;
+    private TextView _pageLabel = null!, _dateButton = null!, _prevButton = null!, _deleteButton = null!;
+    private View _undoDeleteBar = null!;
     private readonly Dictionary<BrushCategory, View> _categoryButtons = new();
     private View _eraserButton = null!;
     private TextView _lineButton = null!, _widthButton = null!, _undoButton = null!, _redoButton = null!;
@@ -39,19 +54,52 @@ public class MainActivity : Activity
     {
         base.OnCreate(savedInstanceState);
 
+        // 노트와 작업 폴더는 앱 내부 저장소에 둔다. 다른 곳과 주고받을 때는 가져오기·내보내기를 쓴다.
+        var files = FilesDir!.AbsolutePath;
+        _library = new NotebookLibrary(Path.Combine(files, "notebooks"), Path.Combine(files, "work"));
+        var opened = _library.OpenLastOrNew("내 노트");
+        _ws = opened.Workspace;
+        _nb = new NotebookSession(opened.Notebook, _library.LastPageIndex);
+
+        _saveRunnable = new Java.Lang.Runnable(SaveWork);
+        _hideUndoRunnable = new Java.Lang.Runnable(() => _undoDeleteBar.Visibility = ViewStates.Gone);
+
+        var canvas = new PageCanvasView(this, _session);
+        canvas.Swiped += dir => { if (dir > 0) NextPage(); else _nb.Prev(); };
+
         var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
         root.SetBackgroundColor(BarColor);
         root.AddView(BuildToolbar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(56)));
-        root.AddView(new PageCanvasView(this, _session), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
+        root.AddView(canvas, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1f));
+        root.AddView(BuildUndoDeleteBar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        root.AddView(BuildPageBar(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(52)));
         SetContentView(root);
 
-        _session.StateChanged += () => RunOnUiThread(RefreshUi);
+        _session.StateChanged += () => RunOnUiThread(() => { RefreshUi(); ScheduleSave(); });
+        _nb.PagesChanged += () => RunOnUiThread(() =>
+        {
+            RefreshPageBar();
+            RefreshUi();
+            ScheduleSave();
+            _library.RememberPage(_nb.CurrentIndex);
+        });
+
         RefreshUi();
+        RefreshPageBar();
+        if (opened.Recovered) Toast.MakeText(this, "지난번에 저장하지 못한 내용을 복구했습니다.", ToastLength.Long)!.Show();
+    }
+
+    /// <summary>백그라운드로 갈 때 .dnote로 묶는다 (기획서 5장).</summary>
+    protected override void OnPause()
+    {
+        _handler.RemoveCallbacks(_saveRunnable);
+        PackNow();
+        base.OnPause();
     }
 
     protected override void OnDestroy()
     {
-        _session.Dispose();
+        _nb.Dispose();
         base.OnDestroy();
     }
 
@@ -335,6 +383,233 @@ public class MainActivity : Activity
         popup.ShowAsDropDown(anchor);
         return popup;
     }
+
+    // ================= 페이지 =================
+
+    private View BuildPageBar()
+    {
+        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        bar.SetGravity(GravityFlags.CenterVertical);
+        bar.SetPadding(Dp(8), 0, Dp(8), 0);
+        bar.SetBackgroundColor(BarColor);
+
+        AddButton(bar, "노트 ▾", ShowNotebookMenu);
+        bar.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        _prevButton = AddButton(bar, "‹", _ => _nb.Prev());
+        _pageLabel = new TextView(this) { TextSize = 16f, Gravity = GravityFlags.Center };
+        _pageLabel.SetTextColor(Color.ParseColor("#2B2B2B"));
+        bar.AddView(_pageLabel, new LinearLayout.LayoutParams(Dp(90), ViewGroup.LayoutParams.WrapContent));
+        AddButton(bar, "›", _ => NextPage());
+        AddButton(bar, "＋", _ => _nb.AddPageAfterCurrent());
+
+        bar.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        _dateButton = AddButton(bar, "", _ => PickDate());
+        _deleteButton = AddButton(bar, "페이지 삭제", _ => ConfirmDeletePage());
+        return bar;
+    }
+
+    private View BuildUndoDeleteBar()
+    {
+        var bar = new LinearLayout(this) { Orientation = Orientation.Horizontal, Visibility = ViewStates.Gone };
+        bar.SetGravity(GravityFlags.Center);
+        bar.SetPadding(Dp(12), Dp(6), Dp(12), Dp(6));
+        bar.SetBackgroundColor(Color.ParseColor("#3A3A3A"));
+        var msg = new TextView(this) { Text = "페이지를 삭제했습니다.", TextSize = 15f };
+        msg.SetTextColor(Color.White);
+        bar.AddView(msg);
+        var undo = AddButton(bar, "되돌리기", _ =>
+        {
+            _nb.UndoDelete();
+            _undoDeleteBar.Visibility = ViewStates.Gone;
+        });
+        ((LinearLayout.LayoutParams)undo.LayoutParameters!).LeftMargin = Dp(16);
+        _undoDeleteBar = bar;
+        return bar;
+    }
+
+    private void RefreshPageBar()
+    {
+        _pageLabel.Text = $"{_nb.CurrentIndex + 1} / {_nb.PageCount}";
+        _prevButton.Enabled = !_nb.IsFirstPage;
+        _prevButton.Alpha = _nb.IsFirstPage ? 0.4f : 1f;
+        _deleteButton.Enabled = _nb.CanDeletePage;
+        _deleteButton.Alpha = _nb.CanDeletePage ? 1f : 0.4f;
+        _dateButton.Text = _nb.CurrentPage.Date.ToString("yyyy-MM-dd");
+        if (!_nb.CanUndoDelete) _undoDeleteBar.Visibility = ViewStates.Gone;
+    }
+
+    /// <summary>마지막 페이지에서 한 번 더 넘기면 페이지 추가를 제안한다 (기획서 3.5).</summary>
+    private void NextPage()
+    {
+        if (!_nb.IsLastPage)
+        {
+            _nb.Next();
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .SetMessage("마지막 페이지입니다. 새 페이지를 추가할까요?")!
+            .SetPositiveButton("추가", (_, _) => _nb.AddPageAfterCurrent())!
+            .SetNegativeButton("취소", (_, _) => { })!
+            .Show();
+    }
+
+    private void ConfirmDeletePage()
+    {
+        if (!_nb.CanDeletePage) return;
+        new AlertDialog.Builder(this)
+            .SetTitle("페이지 삭제")!
+            .SetMessage($"{_nb.CurrentIndex + 1}쪽을 삭제할까요? 삭제한 직후에는 되돌릴 수 있습니다.")!
+            .SetPositiveButton("삭제", (_, _) =>
+            {
+                if (!_nb.DeleteCurrentPage()) return;
+                _undoDeleteBar.Visibility = ViewStates.Visible;
+                _handler.RemoveCallbacks(_hideUndoRunnable);
+                _handler.PostDelayed(_hideUndoRunnable, 6000);
+            })!
+            .SetNegativeButton("취소", (_, _) => { })!
+            .Show();
+    }
+
+    private void PickDate()
+    {
+        var d = _nb.CurrentPage.Date;
+        new DatePickerDialog(this, (_, e) => _nb.SetPageDate(DateOnly.FromDateTime(e.Date)), d.Year, d.Month - 1, d.Day).Show();
+    }
+
+    // ================= 노트 파일 =================
+
+    private void ShowNotebookMenu(View anchor)
+    {
+        var menu = new PopupMenu(this, anchor);
+        var items = menu.Menu!;
+        items.Add(0, 1, 1, "노트 목록");
+        items.Add(0, 2, 2, "새 노트");
+        items.Add(0, 3, 3, "가져오기 (.dnote)");
+        items.Add(0, 4, 4, "내보내기 (.dnote)");
+        menu.MenuItemClick += (_, e) =>
+        {
+            switch (e.Item!.ItemId)
+            {
+                case 1: ShowNotebookList(); break;
+                case 2: AskNewNotebook(); break;
+                case 3:
+                    StartActivityForResult(new Intent(Intent.ActionOpenDocument).AddCategory(Intent.CategoryOpenable).SetType("*/*"), RequestImport);
+                    break;
+                case 4:
+                    var export = new Intent(Intent.ActionCreateDocument).AddCategory(Intent.CategoryOpenable).SetType("application/octet-stream")
+                        .PutExtra(Intent.ExtraTitle, _nb.Notebook.Title + DnotePackage.Extension);
+                    StartActivityForResult(export, RequestExport);
+                    break;
+            }
+        };
+        menu.Show();
+    }
+
+    private void ShowNotebookList()
+    {
+        PackNow(); // 목록의 쪽수가 최신이 되도록
+        var entries = _library.List();
+        var items = entries.Select(e => $"{e.Title}  ·  {e.PageCount}쪽").ToArray();
+        new AlertDialog.Builder(this)
+            .SetTitle("노트 목록")!
+            .SetItems(items, (_, e) => SwitchNotebook(() => _library.Open(entries[e.Which].Path)))!
+            .Show();
+    }
+
+    private void AskNewNotebook()
+    {
+        var input = new EditText(this) { Hint = "노트 이름" };
+        input.SetSingleLine(true);
+        var box = new FrameLayout(this);
+        box.SetPadding(Dp(20), Dp(8), Dp(20), 0);
+        box.AddView(input);
+        new AlertDialog.Builder(this)
+            .SetTitle("새 노트")!
+            .SetView(box)!
+            .SetPositiveButton("만들기", (_, _) =>
+            {
+                var title = string.IsNullOrWhiteSpace(input.Text) ? "새 노트" : input.Text!.Trim();
+                SwitchNotebook(() => _library.CreateNew(title));
+            })!
+            .SetNegativeButton("취소", (_, _) => { })!
+            .Show();
+    }
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (resultCode != Result.Ok || data?.Data is not { } uri) return;
+        try
+        {
+            if (requestCode == RequestImport)
+            {
+                using var input = ContentResolver!.OpenInputStream(uri) ?? throw new IOException("파일을 열 수 없습니다.");
+                var path = _library.Import(input);
+                SwitchNotebook(() => _library.Open(path));
+            }
+            else if (requestCode == RequestExport)
+            {
+                if (!PackNow()) return;
+                using var output = ContentResolver!.OpenOutputStream(uri, "wt") ?? throw new IOException("파일을 쓸 수 없습니다.");
+                using var file = File.OpenRead(_ws.SourcePath);
+                file.CopyTo(output);
+                Toast.MakeText(this, "내보냈습니다.", ToastLength.Short)!.Show();
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(requestCode == RequestImport ? "가져올 수 없는 파일입니다." : "내보내지 못했습니다.", ex);
+        }
+    }
+
+    private void SwitchNotebook(Func<OpenResult> open)
+    {
+        if (_session.IsBusy) return;
+        _handler.RemoveCallbacks(_saveRunnable);
+        PackNow();
+        try
+        {
+            var r = open();
+            _ws = r.Workspace;
+            _nb.Open(r.Notebook);
+            if (r.Recovered) Toast.MakeText(this, "지난번에 저장하지 못한 내용을 복구했습니다.", ToastLength.Long)!.Show();
+        }
+        catch (Exception ex)
+        {
+            ShowError("노트를 열 수 없습니다.", ex);
+        }
+    }
+
+    /// <summary>바뀐 페이지를 작업 폴더에 저장 (획을 끝내고 잠시 뒤).</summary>
+    private void ScheduleSave()
+    {
+        _handler.RemoveCallbacks(_saveRunnable);
+        _handler.PostDelayed(_saveRunnable, 1500);
+    }
+
+    private void SaveWork()
+    {
+        try { _ws.Flush(_nb.Notebook); }
+        catch (Exception ex) { ShowError("자동 저장에 실패했습니다.", ex); }
+    }
+
+    private bool PackNow()
+    {
+        try
+        {
+            _ws.Pack(_nb.Notebook);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowError("노트 파일을 저장하지 못했습니다. 작업 내용은 다음 실행 때 복구됩니다.", ex);
+            return false;
+        }
+    }
+
+    private void ShowError(string message, Exception ex) =>
+        new AlertDialog.Builder(this).SetTitle("MyNote")!.SetMessage($"{message}\n\n{ex.Message}")!.SetPositiveButton("확인", (_, _) => { })!.Show();
 
     // ================= 도우미 =================
 
