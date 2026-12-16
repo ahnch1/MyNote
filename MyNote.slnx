@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MyNote.Android/MyNote.Android.csproj" />
+    <Project Path="src/MyNote.Core/MyNote.Core.csproj" />
+    <Project Path="src/MyNote.Wpf/MyNote.Wpf.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MyNote.Core.Tests/MyNote.Core.Tests.csproj" />
+  </Folder>
+</Solution>
