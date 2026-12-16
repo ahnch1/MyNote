@@ -82,7 +82,8 @@ public static class LinePattern
             a.Width + (b.Width - a.Width) * t,
             a.Pressure + (b.Pressure - a.Pressure) * t,
             a.Tilt + (b.Tilt - a.Tilt) * t,
-            d);
+            d,
+            a.Speed + (b.Speed - a.Speed) * t);
     }
 
     /// <summary>경로 길이 [d0, d1] 구간의 표본점.</summary>

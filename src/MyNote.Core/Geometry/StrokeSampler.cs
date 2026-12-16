@@ -3,8 +3,8 @@ using MyNote.Core.Model;
 
 namespace MyNote.Core.Geometry;
 
-/// <summary>렌더링용 표본점. Dist는 획 시작부터의 경로 길이(mm).</summary>
-public readonly record struct Sample(float X, float Y, float Width, float Pressure, float Tilt, float Dist);
+/// <summary>렌더링용 표본점. Dist는 획 시작부터의 경로 길이(mm), Speed는 완만하게 만든 펜 속도(mm/ms).</summary>
+public readonly record struct Sample(float X, float Y, float Width, float Pressure, float Tilt, float Dist, float Speed = 0f);
 
 /// <summary>
 /// 원본 입력점을 렌더링용 표본점으로 바꾼다.
@@ -27,6 +27,7 @@ public static class StrokeSampler
 
         // 2) 원본 점마다 굵기
         var widths = new float[raw.Count];
+        var speeds = new float[raw.Count];
         float speed = 0f, prevW = 0f;
         for (var i = 0; i < raw.Count; i++)
         {
@@ -46,10 +47,11 @@ public static class StrokeSampler
                     * TiltFactor(info, raw[i].TiltRad);
             w = model.Smooth(prevW, w);
             widths[i] = prevW = w;
+            speeds[i] = speed;
         }
 
         var p0 = raw[0];
-        result.Add(new Sample(p0.X, p0.Y, widths[0], p0.Pressure, p0.TiltRad, 0f));
+        result.Add(new Sample(p0.X, p0.Y, widths[0], p0.Pressure, p0.TiltRad, 0f, speeds[0]));
 
         // 3) Catmull-Rom 보간
         float dist = 0f, lastX = p0.X, lastY = p0.Y;
@@ -73,7 +75,8 @@ public static class StrokeSampler
                     Lerp(widths[i], widths[i + 1], t),
                     Lerp(b.Pressure, c.Pressure, t),
                     Lerp(b.TiltRad, c.TiltRad, t),
-                    dist));
+                    dist,
+                    Lerp(speeds[i], speeds[i + 1], t)));
             }
         }
 

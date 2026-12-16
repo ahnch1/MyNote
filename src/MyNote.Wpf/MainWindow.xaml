@@ -62,7 +62,9 @@
         <!-- 분류 안 브러시 미리보기 목록 -->
         <Popup x:Name="BrushPopup" StaysOpen="False" AllowsTransparency="True" Placement="Bottom">
             <Border Background="White" BorderBrush="#CCC6BC" BorderThickness="1" Padding="6" CornerRadius="4">
-                <StackPanel x:Name="BrushList" />
+                <ScrollViewer MaxHeight="620" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="BrushList" />
+                </ScrollViewer>
             </Border>
         </Popup>
 
@@ -83,7 +85,7 @@
             </Border>
         </Popup>
 
-        <!-- 설정: 필압 감도, 속도 반영, 선 타입 무늬 -->
+        <!-- 설정: 필압 감도, 속도 반영, 펜촉 각도·스프레이, 선 타입 무늬 -->
         <Popup x:Name="SettingsPopup" PlacementTarget="{Binding ElementName=SettingsButton}"
                StaysOpen="False" AllowsTransparency="True">
             <Border Background="White" BorderBrush="#CCC6BC" BorderThickness="1" Padding="10" CornerRadius="4">

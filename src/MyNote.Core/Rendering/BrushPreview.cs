@@ -39,8 +39,10 @@ public static class BrushPreview
         {
             Brush = kind,
             Color = settings.Color,
-            BaseWidthMm = settings.WidthMm,
+            BaseWidthMm = MathF.Min(settings.WidthMm, heightMm * 0.45f),
             Line = settings.Line,
+            NibAngleDeg = settings.NibAngleDeg,
+            Spray = settings.Spray,
             Seed = 7,
         };
 

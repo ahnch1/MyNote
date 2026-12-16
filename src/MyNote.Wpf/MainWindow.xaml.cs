@@ -149,21 +149,42 @@ public partial class MainWindow : Window
         var t = _session.Tools;
         AddSetting("필압 감도", 0.5, 2, () => t.PressureSensitivity, v => t.SetPressureSensitivity((float)v), "0.00");
         AddSetting("속도 반영 강도", 0, 1, () => t.SpeedStrength, v => t.SetSpeedStrength((float)v), "0.00");
-        SettingsPanel.Children.Add(new TextBlock
-        {
-            Text = "선 타입 무늬 (현재 브러시, 굵기 배수)",
-            Margin = new Thickness(0, 10, 0, 2),
-            Foreground = new SolidColorBrush(Color.FromRgb(0x77, 0x6F, 0x64)),
-        });
-        AddSetting("대시 길이", 1, 12, () => t.Current.Line.DashLength, v => t.SetLineStyle(t.Current.Line with { DashLength = (float)v }), "0.0");
-        AddSetting("간격", 1, 10, () => t.Current.Line.Gap, v => t.SetLineStyle(t.Current.Line with { Gap = (float)v }), "0.0");
-        AddSetting("점 크기", 0.5, 3, () => t.Current.Line.DotSize, v => t.SetLineStyle(t.Current.Line with { DotSize = (float)v }), "0.0");
+        // 현재 브러시 종류에 맞는 조절값만 보인다
+        var nib = SettingGroup("펜촉 (현재 브러시)", () => t.CurrentInfo.Mode == RenderMode.Nib);
+        AddSetting("펜촉 각도(°)", BrushCatalog.MinNibAngle, BrushCatalog.MaxNibAngle, () => t.Current.NibAngleDeg, v => t.SetNibAngle((float)v), "0", nib);
+
+        var spray = SettingGroup("스프레이 (현재 브러시, 배수)", () => t.CurrentInfo.Mode == RenderMode.Spray);
+        AddSetting("밀도", SprayOptions.MinDensity, SprayOptions.MaxDensity, () => t.Current.Spray.Density, v => t.SetSpray(t.Current.Spray with { Density = (float)v }), "0.00", spray);
+        AddSetting("입자 크기", SprayOptions.MinParticle, SprayOptions.MaxParticle, () => t.Current.Spray.ParticleSize, v => t.SetSpray(t.Current.Spray with { ParticleSize = (float)v }), "0.00", spray);
+        AddSetting("흩어짐", SprayOptions.MinScatter, SprayOptions.MaxScatter, () => t.Current.Spray.Scatter, v => t.SetSpray(t.Current.Spray with { Scatter = (float)v }), "0.00", spray);
+        AddSetting("불투명도", SprayOptions.MinOpacity, SprayOptions.MaxOpacity, () => t.Current.Spray.Opacity, v => t.SetSpray(t.Current.Spray with { Opacity = (float)v }), "0.00", spray);
+
+        var line = SettingGroup("선 타입 무늬 (현재 브러시, 굵기 배수)", () => t.CurrentInfo.SupportsLinePattern);
+        AddSetting("대시 길이", 1, 12, () => t.Current.Line.DashLength, v => t.SetLineStyle(t.Current.Line with { DashLength = (float)v }), "0.0", line);
+        AddSetting("간격", 1, 10, () => t.Current.Line.Gap, v => t.SetLineStyle(t.Current.Line with { Gap = (float)v }), "0.0", line);
+        AddSetting("점 크기", 0.5, 3, () => t.Current.Line.DotSize, v => t.SetLineStyle(t.Current.Line with { DotSize = (float)v }), "0.0", line);
     }
 
     private readonly List<Action> _settingRefreshers = new();
 
-    private void AddSetting(string name, double min, double max, Func<float> get, Action<double> set, string fmt)
+    /// <summary>제목이 있는 조절값 묶음. visible이 거짓이면 숨긴다.</summary>
+    private StackPanel SettingGroup(string title, Func<bool> visible)
     {
+        var group = new StackPanel();
+        group.Children.Add(new TextBlock
+        {
+            Text = title,
+            Margin = new Thickness(0, 10, 0, 2),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x77, 0x6F, 0x64)),
+        });
+        SettingsPanel.Children.Add(group);
+        _settingRefreshers.Add(() => group.Visibility = visible() ? Visibility.Visible : Visibility.Collapsed);
+        return group;
+    }
+
+    private void AddSetting(string name, double min, double max, Func<float> get, Action<double> set, string fmt, Panel? target = null)
+    {
+        target ??= SettingsPanel;
         var label = new TextBlock();
         var slider = new Slider { Minimum = min, Maximum = max, Focusable = false };
         slider.ValueChanged += (_, e) =>
@@ -171,8 +192,8 @@ public partial class MainWindow : Window
             label.Text = $"{name}: {e.NewValue.ToString(fmt)}";
             if (!_syncing) set(e.NewValue);
         };
-        SettingsPanel.Children.Add(label);
-        SettingsPanel.Children.Add(slider);
+        target.Children.Add(label);
+        target.Children.Add(slider);
         _settingRefreshers.Add(() =>
         {
             slider.Value = get();
@@ -202,7 +223,7 @@ public partial class MainWindow : Window
             DeleteImageButton.IsEnabled = _session.SelectedImage is not null;
             WidthSlider.IsEnabled = !imageMode;
 
-            LineTypeBox.IsEnabled = brushMode;
+            LineTypeBox.IsEnabled = brushMode && t.CurrentInfo.SupportsLinePattern; // 스프레이는 무늬 없음 (기획서 3.3)
             LineTypeBox.SelectedIndex = Array.FindIndex(LineTypes, x => x.Type == t.Current.Line.Type);
 
             if (eraser)
@@ -235,7 +256,7 @@ public partial class MainWindow : Window
             var tool = eraser ? "지우개" : imageMode ? "이미지 편집" : t.CurrentInfo.Name;
             Status.Text = (_notice is null ? "" : _notice + "   |   ")
                           + $"{tool} · 획 {_session.Page.Strokes.Count}개 · 마지막 필압 {_session.LastPressure:0.00}"
-                          + "   |   1~6 브러시, E 지우개, Ctrl+Z/Y, PageUp/PageDown 넘김";
+                          + "   |   1~6 분류, E 지우개, Ctrl+Z/Y, PageUp/PageDown 넘김";
         }
         finally
         {
@@ -392,7 +413,8 @@ public partial class MainWindow : Window
         else if (!ctrl && e.Key == Key.I) _session.Tools.SelectImageMode();
         else if (ctrl && e.Key == Key.V) PasteImage();
         else if (e.Key is Key.Delete or Key.Back && _session.SelectedImage is not null) _session.DeleteSelectedImage();
-        else if (!ctrl && e.Key is >= Key.D1 and <= Key.D6) _session.Tools.SelectBrush((BrushKind)(e.Key - Key.D1));
+        else if (!ctrl && e.Key is >= Key.D1 and <= Key.D6) // 분류: 펜, 연필, 붓, 펜촉, 스프레이, 형광펜
+            _session.Tools.SelectBrush(_session.Tools.BrushFor(BrushCatalog.Categories[e.Key - Key.D1].Category));
         else if (e.Key is Key.PageDown or Key.Right) OnNextPage(this, e);
         else if (e.Key is Key.PageUp or Key.Left) OnPrevPage(this, e);
         else return;

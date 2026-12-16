@@ -151,6 +151,8 @@ public sealed class EditorSession : IDisposable
                 Seed = Random.Shared.Next(),
                 PressureSensitivity = Tools.PressureSensitivity,
                 SpeedStrength = Tools.SpeedStrength,
+                NibAngleDeg = b.NibAngleDeg,
+                Spray = b.Spray,
             };
             _builder.Begin(stroke, _layout, px, py, timeMs, pressure, tilt);
         }

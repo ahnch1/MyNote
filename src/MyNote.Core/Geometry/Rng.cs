@@ -25,3 +25,32 @@ public struct Rng
     /// <summary>[-1, 1)</summary>
     public float NextSigned() => NextFloat() * 2f - 1f;
 }
+
+/// <summary>표본점별 난수·부드러운 잡음. 앞쪽 표본 수가 바뀌어도 뒤쪽 모양이 흔들리지 않도록 위치마다 따로 시드를 만든다.</summary>
+public static class Noise
+{
+    /// <summary>시드와 번호로 만든 독립 난수열.</summary>
+    public static Rng For(int seed, int index) => new((int)Hash((uint)seed, (uint)index));
+
+    /// <summary>부드러운 1차원 잡음 [-1, 1]. x는 보통 경로 길이 × 빈도.</summary>
+    public static float Smooth(int seed, float x)
+    {
+        var i = (int)MathF.Floor(x);
+        var f = x - i;
+        var u = f * f * (3f - 2f * f);
+        return Lattice(seed, i) + (Lattice(seed, i + 1) - Lattice(seed, i)) * u;
+    }
+
+    private static float Lattice(int seed, int i) => (Hash((uint)seed, (uint)i) >> 8) * (2f / 16777216f) - 1f;
+
+    private static uint Hash(uint a, uint b)
+    {
+        var h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u;
+        h ^= h >> 16;
+        h *= 0x7FEB352Du;
+        h ^= h >> 15;
+        h *= 0x846CA68Bu;
+        h ^= h >> 16;
+        return h == 0 ? 1u : h;
+    }
+}

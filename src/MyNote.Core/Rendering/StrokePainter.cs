@@ -18,13 +18,25 @@ public static class StrokePainter
         if (samples.Count == 0) return;
 
         var info = BrushCatalog.Get(stroke.Brush);
-        var pattern = LinePattern.Split(samples, stroke.Line, stroke.BaseWidthMm);
         var color = new SKColor(stroke.Color);
-
-        if (info.Mode == RenderMode.Pencil)
+        if (info.Mode == RenderMode.Spray)
         {
-            DrawPencil(canvas, stroke, pattern, color);
+            SprayPainter.Draw(canvas, stroke, info, samples, color); // 선 타입 무늬 없음 (기획서 3.3)
             return;
+        }
+
+        var pattern = LinePattern.Split(samples, stroke.Line, stroke.BaseWidthMm);
+        switch (info.Mode)
+        {
+            case RenderMode.Pencil:
+                DrawPencil(canvas, stroke, pattern, color);
+                return;
+            case RenderMode.Nib:
+                NibPainter.Draw(canvas, stroke, info, pattern, color);
+                return;
+            case RenderMode.Textured:
+                TexturePainter.Draw(canvas, stroke, info, pattern, color);
+                return;
         }
 
         using var path = BuildPath(pattern);
@@ -37,12 +49,30 @@ public static class StrokePainter
         canvas.DrawPath(path, paint);
     }
 
-    private static SKPath BuildPath(LinePattern.Result pattern)
+    private static SKPath BuildPath(LinePattern.Result pattern) => BuildPath(pattern.Runs, pattern.Dots);
+
+    internal static SKPath BuildPath(IEnumerable<List<Sample>> runs, IEnumerable<Sample> dots)
     {
         using var b = new SKPathBuilder();
-        foreach (var run in pattern.Runs) AddRun(b, run);
-        foreach (var d in pattern.Dots) AddDisc(b, d.X, d.Y, d.Width / 2f);
+        foreach (var run in runs) AddRun(b, run);
+        foreach (var d in dots) AddDisc(b, d.X, d.Y, d.Width / 2f);
         return b.Detach(); // 기본 채우기 규칙 Winding
+    }
+
+    /// <summary>다각형을 양의 방향으로 넣는다.</summary>
+    internal static void AddPolygon(SKPathBuilder path, Span<SKPoint> q)
+    {
+        var area = 0f;
+        for (var i = 0; i < q.Length; i++)
+        {
+            var p = q[i];
+            var n = q[(i + 1) % q.Length];
+            area += p.X * n.Y - n.X * p.Y;
+        }
+        if (area < 0f) q.Reverse();
+        path.MoveTo(q[0]);
+        for (var i = 1; i < q.Length; i++) path.LineTo(q[i]);
+        path.Close();
     }
 
     private static void AddRun(SKPathBuilder path, List<Sample> run)

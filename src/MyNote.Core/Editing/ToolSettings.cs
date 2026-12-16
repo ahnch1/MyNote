@@ -17,6 +17,12 @@ public sealed class BrushSettings
     public float WidthMm { get; set; }
     public uint Color { get; set; }
     public LineStyle Line { get; set; } = LineStyle.Solid;
+
+    /// <summary>캘리그라피 펜촉 각도(도).</summary>
+    public float NibAngleDeg { get; set; } = BrushCatalog.DefaultNibAngle;
+
+    /// <summary>스프레이 밀도·입자 크기·흩어짐·불투명도.</summary>
+    public SprayOptions Spray { get; set; } = SprayOptions.Default;
 }
 
 /// <summary>
@@ -127,6 +133,18 @@ public sealed class ToolSettings
             Gap = Math.Clamp(style.Gap, 1f, 10f),
             DotSize = Math.Clamp(style.DotSize, 0.5f, 3f),
         };
+        Changed?.Invoke();
+    }
+
+    public void SetNibAngle(float degrees)
+    {
+        Current.NibAngleDeg = Math.Clamp(degrees, BrushCatalog.MinNibAngle, BrushCatalog.MaxNibAngle);
+        Changed?.Invoke();
+    }
+
+    public void SetSpray(SprayOptions options)
+    {
+        Current.Spray = options.Clamped();
         Changed?.Invoke();
     }
 

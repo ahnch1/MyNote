@@ -12,7 +12,7 @@ public sealed class Stroke
     /// <summary>ARGB 색상.</summary>
     public uint Color { get; init; } = 0xFF202020;
 
-    /// <summary>기본 굵기(mm).</summary>
+    /// <summary>기본 굵기(mm). 펜촉은 펜촉 너비, 스프레이는 분사 폭.</summary>
     public float BaseWidthMm { get; init; } = 0.5f;
 
     /// <summary>연필 질감·스프레이·거친 붓 재현용 난수 시드.</summary>
@@ -24,5 +24,34 @@ public sealed class Stroke
     /// <summary>속도 반영 강도 (0 = 속도 무시, 1 = 브러시 기본값).</summary>
     public float SpeedStrength { get; init; } = 1f;
 
+    /// <summary>캘리그라피 펜촉 각도(도, 가로 기준 반시계). 기본 45°.</summary>
+    public float NibAngleDeg { get; init; } = 45f;
+
+    /// <summary>스프레이 조절값 (기획서 3.1). 모두 배수이며 1이 브러시 기본값.</summary>
+    public SprayOptions Spray { get; init; } = SprayOptions.Default;
+
     public List<InkPoint> Points { get; } = new();
+}
+
+/// <param name="Density">밀도 배수</param>
+/// <param name="ParticleSize">입자 크기 배수</param>
+/// <param name="Scatter">흩어짐 배수 (작을수록 가운데로 모임)</param>
+/// <param name="Opacity">불투명도 배수</param>
+public readonly record struct SprayOptions(float Density, float ParticleSize, float Scatter, float Opacity)
+{
+    public static readonly SprayOptions Default = new(1f, 1f, 1f, 1f);
+
+    public const float MinDensity = 0.2f, MaxDensity = 3f;
+    public const float MinParticle = 0.3f, MaxParticle = 3f;
+    public const float MinScatter = 0.3f, MaxScatter = 2f;
+    public const float MinOpacity = 0.1f, MaxOpacity = 1f;
+
+    public SprayOptions Clamped() => new(
+        Clamp(Density, MinDensity, MaxDensity, 1f),
+        Clamp(ParticleSize, MinParticle, MaxParticle, 1f),
+        Clamp(Scatter, MinScatter, MaxScatter, 1f),
+        Clamp(Opacity, MinOpacity, MaxOpacity, 1f));
+
+    private static float Clamp(float v, float min, float max, float fallback) =>
+        float.IsFinite(v) ? Math.Clamp(v, min, max) : fallback;
 }

@@ -21,10 +21,10 @@ MyNote.slnx
 
 | 폴더 | 내용 |
 |---|---|
-| `Core/Model` | `Page`(A4 mm), `Stroke`, `InkPoint`(x, y, 시간, 필압, 기울기), `LineStyle`, `Underlay` |
-| `Core/Brushes` | `BrushCatalog`(브러시 6종 특성), `WidthModel` — 기획서 3.2 굵기 공식 |
-| `Core/Geometry` | `StrokeSampler`(보간·굵기·뾰족한 끝), `LinePattern`(점선·대시), `HitTest`, `Rng`(재현 가능한 난수) |
-| `Core/Rendering` | `PageLayout`(mm ↔ px), `StrokePainter`, `PageRenderer`(비트맵 캐시, 형광펜은 글자 아래) |
+| `Core/Model` | `Page`(A4 mm), `Stroke`(펜촉 각도·스프레이 조절값 포함), `InkPoint`(x, y, 시간, 필압, 기울기), `LineStyle`, `Underlay`, `Cover` |
+| `Core/Brushes` | `BrushCatalog`(브러시 31종 특성), `NibShape`(펜촉 모양), `TextureStyle`·`SprayStyle`, `WidthModel` — 기획서 3.2 굵기 공식 |
+| `Core/Geometry` | `StrokeSampler`(보간·굵기·속도·뾰족한 끝), `LinePattern`(점선·대시), `HitTest`, `Rng`·`Noise`(재현 가능한 난수·잡음) |
+| `Core/Rendering` | `PageLayout`(mm ↔ px), `StrokePainter`(연속선·연필) + `NibPainter`·`TexturePainter`·`SprayPainter`, `PageRenderer`(비트맵 캐시, 형광펜은 글자 아래), `UnderlayRenderer`, `CoverRenderer` |
 | `Core/Editing` | `EditorSession`(한 페이지의 입력·지우개·실행 취소), `NotebookSession`(페이지 이동·추가·삭제), `ToolSettings`, `UndoStack` |
 | `Core/Storage` | `.dnote` 형식(`InkCodec`, `NotebookSerializer`, `DnotePackage`), `Workspace`(자동 저장·복구), `NotebookLibrary` |
 
@@ -75,6 +75,29 @@ dotnet build src/MyNote.Android -t:Run
 - 넣은 이미지는 방향을 바로잡고 긴 변 2480px 이하로 줄여 `assets/`에 WebP로 복사한다. 원본을 지워도 노트는 그대로다. 어느 페이지에서도 쓰지 않는 이미지는 묶을 때 지운다.
 - `.ink`는 획마다 원본 입력점과 조절값을 담은 이진 형식이다. 머리·점 길이를 함께 적어 다음 버전에서 값을 덧붙여도 읽을 수 있다.
 
+## 브러시 (기획서 3.1)
+
+| 분류 | 브러시 | 그리는 방식 |
+|---|---|---|
+| 펜 | 볼펜, 젤펜, 마른 볼펜, 만년필 | 연속선 (마른 볼펜은 잉크가 갈라지는 질감) |
+| 연필 | 연필 | 흑연 입자 질감, 기울이면 넓게 |
+| 붓 | 가는 붓펜, 굵은 붓펜, 낡은 깃펜, 거친 깃펜 | 연속선 / 깃펜은 가장자리가 거칠고 잉크가 갈라짐 |
+| 캘리그라피 펜촉 | Concave 45, Concave Grit 45, Bow 45, Extra Fine 45, Medium 45, Wave 45, Comb 45, Oval 45, Dip | 펜촉 모양을 경로를 따라 이어 찍기 |
+| 스프레이 | Splatter, Burst, Cloud, Smoke spray, Wild smoke, Scatter, Poof, Clumps, Open scatter, Pow, Dust, Dust spray | 입자 흩뿌리기 |
+| 형광펜 | 형광펜 | 반투명, 글자 아래 |
+
+- 도구 막대에는 분류만 있고, 선택된 분류를 다시 누르면 견본과 함께 브러시 목록이 열린다.
+- **펜촉 각도**(0~180°, 기본 45°): 펜촉 날과 같은 방향의 획은 가늘고, 수직인 획은 굵다. 설정(⋯)에서 바꾼다.
+- **스프레이 조절값**: 밀도, 입자 크기, 흩어짐, 불투명도 (설정 ⋯). 필압이 셀수록 많이·크게 뿌리고, 빠르게 그으면 성기다. 선 타입 무늬는 쓰지 않는다.
+- 질감·입자는 획마다 저장한 시드와 위치별 난수로 그려, 저장했다 다시 열어도 같은 모양이 나온다.
+- 펜촉 각도와 스프레이 조절값은 `.ink` 획 머리 뒤에 덧붙여 저장한다. 이전 파일은 기본값(45°, 배수 1)으로 연다.
+
+## 꾸미기 (기획서 6장)
+
+- **속지**: `doc/notebook_underlay_samples`의 17종을 벡터로 다시 그린 것 + 대학노트, 모두 18종. 종류별로 줄·칸 간격, 선 색, 종이색, 그림일기 그림 영역·칸 크기, 원고지 색(적·녹·회)을 바꾼다. 이 페이지 또는 모든 페이지에 적용(실행 취소 가능), 새 페이지 기본값으로 지정.
+- **표지**: 단색, 줄무늬, 물방울, 체크, 가죽, 천, 사용자 사진. 제목·연도 라벨의 위치와 색. `cover/cover.json`과 `cover/` 이미지로 저장한다.
+- **책장**: 노트 커버를 격자로 보여 주고, 누르면 그 노트를 연다.
+
 ## 이미지 (기획서 3.4)
 
 - **사진 넣기**: PNG·JPG·WEBP. WPF는 파일 대화상자 외에 파일을 끌어다 놓거나 `Ctrl+V`(캡처한 그림·복사한 파일)로도 넣을 수 있다.
@@ -93,5 +116,5 @@ dotnet build src/MyNote.Android -t:Run
 | 마우스 | 필기 (필압 0.5 고정) | 필기 (에뮬레이터용) |
 | 손가락 | 무시 | 무시 (손바닥이 먼저 닿아도 펜만 따라감, 추후 페이지 넘김) |
 
-WPF 단축키: `1`~`6` 브러시, `E` 지우개, `I` 이미지 편집, `Ctrl+V` 이미지 붙여 넣기, `Delete` 이미지 삭제, `Ctrl+Z`/`Ctrl+Y` 실행 취소/다시 실행, `PageUp`/`PageDown`(또는 ←/→) 페이지 넘김.
+WPF 단축키: `1`~`6` 분류(펜·연필·붓·펜촉·스프레이·형광펜), `E` 지우개, `I` 이미지 편집, `Ctrl+V` 이미지 붙여 넣기, `Delete` 이미지 삭제, `Ctrl+Z`/`Ctrl+Y` 실행 취소/다시 실행, `PageUp`/`PageDown`(또는 ←/→) 페이지 넘김.
 Android: 손가락 한 개로 좌우로 밀어 넘김. 펜이 닿아 있거나 가까이 있는 동안과 뗀 직후 0.5초는 무시한다.

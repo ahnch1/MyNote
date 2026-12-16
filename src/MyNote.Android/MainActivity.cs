@@ -310,7 +310,19 @@ public partial class MainActivity : Activity
             };
             panel.AddView(row);
         }
-        popup = ShowPopup(panel, anchor, Dp(320));
+        popup = ShowPopup(Scroll(panel, Dp(640)), anchor, Dp(320));
+    }
+
+    /// <summary>내용이 maxHeight보다 길면 스크롤한다 (스프레이 12종 목록 등).</summary>
+    private View Scroll(View content, int maxHeight)
+    {
+        content.Measure(View.MeasureSpec.MakeMeasureSpec(Dp(340), MeasureSpecMode.AtMost), View.MeasureSpec.MakeMeasureSpec(0, MeasureSpecMode.Unspecified));
+        var scroll = new ScrollView(this);
+        scroll.AddView(content);
+        scroll.LayoutParameters = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, Math.Min(maxHeight, content.MeasuredHeight));
+        var frame = new FrameLayout(this);
+        frame.AddView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Math.Min(maxHeight, content.MeasuredHeight)));
+        return frame;
     }
 
     private void SetIconSelected(View v, bool selected)
@@ -344,8 +356,9 @@ public partial class MainActivity : Activity
         _deleteImageButton.Alpha = hasSelection ? 1f : 0.4f;
 
         _lineButton.Text = LineTypes.First(x => x.Type == t.Current.Line.Type).Name;
-        _lineButton.Enabled = brushMode;
-        _lineButton.Alpha = brushMode ? 1f : 0.4f;
+        var linePattern = brushMode && t.CurrentInfo.SupportsLinePattern; // 스프레이는 무늬 없음 (기획서 3.3)
+        _lineButton.Enabled = linePattern;
+        _lineButton.Alpha = linePattern ? 1f : 0.4f;
         _widthButton.Enabled = !imageMode;
         _widthButton.Alpha = imageMode ? 0.4f : 1f;
         _widthButton.Text = eraser ? $"지우개 {t.EraserRadiusMm:0.0}mm" : $"{t.Current.WidthMm:0.0}mm";
@@ -432,11 +445,30 @@ public partial class MainActivity : Activity
         var panel = NewPanel();
         AddSlider(panel, "필압 감도", 0.5f, 2f, t.PressureSensitivity, t.SetPressureSensitivity, "0.00");
         AddSlider(panel, "속도 반영 강도", 0f, 1f, t.SpeedStrength, t.SetSpeedStrength, "0.00");
-        panel.AddView(Label("선 타입 무늬 (현재 브러시, 굵기 배수)"));
-        AddSlider(panel, "대시 길이", 1f, 12f, t.Current.Line.DashLength, x => t.SetLineStyle(t.Current.Line with { DashLength = x }));
-        AddSlider(panel, "간격", 1f, 10f, t.Current.Line.Gap, x => t.SetLineStyle(t.Current.Line with { Gap = x }));
-        AddSlider(panel, "점 크기", 0.5f, 3f, t.Current.Line.DotSize, x => t.SetLineStyle(t.Current.Line with { DotSize = x }));
-        ShowPopup(panel, anchor, Dp(340));
+
+        // 현재 브러시 종류에 맞는 조절값만
+        var mode = t.CurrentInfo.Mode;
+        if (mode == RenderMode.Nib)
+        {
+            panel.AddView(Label($"펜촉 ({t.CurrentInfo.Name})"));
+            AddSlider(panel, "펜촉 각도(°)", BrushCatalog.MinNibAngle, BrushCatalog.MaxNibAngle, t.Current.NibAngleDeg, t.SetNibAngle, "0");
+        }
+        if (mode == RenderMode.Spray)
+        {
+            panel.AddView(Label($"스프레이 ({t.CurrentInfo.Name}, 배수)"));
+            AddSlider(panel, "밀도", SprayOptions.MinDensity, SprayOptions.MaxDensity, t.Current.Spray.Density, x => t.SetSpray(t.Current.Spray with { Density = x }), "0.00");
+            AddSlider(panel, "입자 크기", SprayOptions.MinParticle, SprayOptions.MaxParticle, t.Current.Spray.ParticleSize, x => t.SetSpray(t.Current.Spray with { ParticleSize = x }), "0.00");
+            AddSlider(panel, "흩어짐", SprayOptions.MinScatter, SprayOptions.MaxScatter, t.Current.Spray.Scatter, x => t.SetSpray(t.Current.Spray with { Scatter = x }), "0.00");
+            AddSlider(panel, "불투명도", SprayOptions.MinOpacity, SprayOptions.MaxOpacity, t.Current.Spray.Opacity, x => t.SetSpray(t.Current.Spray with { Opacity = x }), "0.00");
+        }
+        if (t.CurrentInfo.SupportsLinePattern)
+        {
+            panel.AddView(Label("선 타입 무늬 (현재 브러시, 굵기 배수)"));
+            AddSlider(panel, "대시 길이", 1f, 12f, t.Current.Line.DashLength, x => t.SetLineStyle(t.Current.Line with { DashLength = x }));
+            AddSlider(panel, "간격", 1f, 10f, t.Current.Line.Gap, x => t.SetLineStyle(t.Current.Line with { Gap = x }));
+            AddSlider(panel, "점 크기", 0.5f, 3f, t.Current.Line.DotSize, x => t.SetLineStyle(t.Current.Line with { DotSize = x }));
+        }
+        ShowPopup(Scroll(panel, Dp(560)), anchor, Dp(340));
     }
 
     private LinearLayout NewPanel()
