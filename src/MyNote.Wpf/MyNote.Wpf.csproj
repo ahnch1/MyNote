@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\MyNote.Core\MyNote.Core.csproj" />
@@ -6,6 +6,12 @@
 
   <ItemGroup>
     <PackageReference Include="SkiaSharp.Views.WPF" Version="4.159.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 공용 이미지 (tools/AssetGen 으로 doc/ 원본에서 생성) -->
+    <Resource Include="..\..\assets\tools\*.png" Link="Assets\tools\%(Filename)%(Extension)" />
+    <Resource Include="..\..\assets\app_icon.png" Link="Assets\app_icon.png" />
   </ItemGroup>
 
   <PropertyGroup>

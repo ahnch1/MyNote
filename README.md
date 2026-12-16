@@ -13,16 +13,19 @@ MyNote.slnx
 │   ├── MyNote.Core/      (net10.0)            모델·브러시 계산·렌더러·입력 → mm 좌표 변환
 │   ├── MyNote.Wpf/       (net10.0-windows)    Windows 테스트 호스트 (스타일러스/마우스)
 │   └── MyNote.Android/   (net10.0-android)    실제 태블릿 앱 (MotionEvent)
-└── tests/
-    └── MyNote.Core.Tests/ (xUnit)
+├── tests/
+│   └── MyNote.Core.Tests/ (xUnit)
+├── assets/               앱 공용 이미지 (생성물: 필기구 아이콘, WPF 창 아이콘)
+└── tools/AssetGen/       doc/ 원본 → assets/·Android 런처 아이콘 생성 (솔루션 밖)
 ```
 
 | 폴더 | 내용 |
 |---|---|
-| `Core/Model` | `Page`(A4 mm), `Stroke`, `InkPoint`(x, y, 시간, 필압, 기울기), `Underlay` |
-| `Core/Brushes` | `WidthModel` — 기획서 3.2 굵기 공식 (필압 × 속도, 완만화) |
-| `Core/Rendering` | `PageLayout`(mm ↔ px), `PageRenderer`(배경 → 속지 → 필기) |
-| `Core/Input` | `StrokeBuilder` — 플랫폼 입력을 mm 획으로 변환 |
+| `Core/Model` | `Page`(A4 mm), `Stroke`, `InkPoint`(x, y, 시간, 필압, 기울기), `LineStyle`, `Underlay` |
+| `Core/Brushes` | `BrushCatalog`(브러시 6종 특성), `WidthModel` — 기획서 3.2 굵기 공식 |
+| `Core/Geometry` | `StrokeSampler`(보간·굵기·뾰족한 끝), `LinePattern`(점선·대시), `HitTest`, `Rng`(재현 가능한 난수) |
+| `Core/Rendering` | `PageLayout`(mm ↔ px), `StrokePainter`, `PageRenderer`(비트맵 캐시, 형광펜은 글자 아래) |
+| `Core/Editing` | `EditorSession`(입력·지우개·실행 취소의 진입점), `ToolSettings`, `UndoStack` |
 
 새 기능은 가능한 한 `MyNote.Core`에 넣고, 각 플랫폼 프로젝트에는 입력과 화면 연결만 둔다.
 
@@ -32,6 +35,15 @@ MyNote.slnx
 - Android 워크로드: `dotnet workload install android`
 - Android SDK (platform 36), JDK 17 — 기본 경로 `%LOCALAPPDATA%\Android\Sdk`
 - (선택) Visual Studio 2022 17.14+ / VS Code + C# Dev Kit
+
+## 이미지 리소스
+
+원본은 `doc/Logo.png`(앱 아이콘)와 `doc/drawing_icon_set/png/`(필기구 분류 아이콘)이다.
+원본을 바꾸면 아래 명령으로 다시 만든다. Android 런처 아이콘(`Resources/mipmap-*`), `assets/` 이미지가 갱신된다.
+
+```powershell
+dotnet run --project tools/AssetGen
+```
 
 ## 실행
 
@@ -51,6 +63,9 @@ dotnet build src/MyNote.Android -t:Run
 
 | | WPF 테스트 | Android |
 |---|---|---|
-| 펜(스타일러스) | 필기, 필압 반영 | 필기, 필압·기울기 반영 |
+| 펜(스타일러스) | 필기, 필압·기울기 반영 | 필기, 필압·기울기 반영 |
+| 펜 뒤쪽 | 지우개 | 지우개 |
 | 마우스 | 필기 (필압 0.5 고정) | 필기 (에뮬레이터용) |
-| 손가락 | 무시 | 무시 (추후 페이지 넘김) |
+| 손가락 | 무시 | 무시 (손바닥이 먼저 닿아도 펜만 따라감, 추후 페이지 넘김) |
+
+WPF 단축키: `1`~`6` 브러시, `E` 지우개, `Ctrl+Z` 실행 취소, `Ctrl+Y` 다시 실행.

@@ -5,24 +5,105 @@ using SkiaSharp;
 namespace MyNote.Core.Rendering;
 
 /// <summary>
-/// 플랫폼 공통 렌더러. WPF와 Android가 같은 코드로 페이지를 그린다.
-/// 그리는 순서: 배경 → 언더레이 → (이미지) → 필기.
+/// 플랫폼 공통 렌더러. 확정된 획은 비트맵 캐시에 그려 두고, 매 프레임은 캐시 + 쓰는 중인 획만 그린다.
+/// 그리는 순서: 배경 → 언더레이 → (이미지) → 형광펜 → 필기.
 /// </summary>
-public sealed class PageRenderer
+public sealed class PageRenderer : IDisposable
 {
-    public void Render(SKCanvas canvas, Page page, PageLayout layout, Stroke? activeStroke = null)
+    private static readonly SKColor DeskColor = new(0xFF6E6A64);
+
+    private SKSurface? _cache;
+    private int _cacheW, _cacheH, _cacheVersion = -1;
+    private Page? _cachePage;
+    private PageLayout _cacheLayout;
+
+    public void Render(SKCanvas canvas, Page page, PageLayout layout, int widthPx, int heightPx,
+        Stroke? activeStroke = null, SKPoint? eraserMm = null, float eraserRadiusMm = 0f)
     {
-        canvas.Clear(new SKColor(0xFF6E6A64));
+        if (!EnsureCache(page, layout, widthPx, heightPx))
+        {
+            // 캐시를 만들 수 없으면 직접 그린다
+            DrawAll(canvas, page, layout);
+        }
+        else
+        {
+            canvas.Clear(DeskColor);
+            canvas.DrawSurface(_cache, 0, 0);
+        }
+
+        if (activeStroke is null && eraserMm is null) return;
 
         canvas.Save();
         canvas.Translate(layout.OffsetX, layout.OffsetY);
-        canvas.Scale(layout.Scale);   // 이후 좌표는 mm
+        canvas.Scale(layout.Scale);
+        canvas.ClipRect(new SKRect(0, 0, Page.WidthMm, Page.HeightMm));
 
+        if (activeStroke is not null) StrokePainter.Draw(canvas, activeStroke, finished: false);
+
+        if (eraserMm is { } e)
+        {
+            using var ring = new SKPaint
+            {
+                Color = new SKColor(0x90606060),
+                Style = SKPaintStyle.Stroke,
+                StrokeWidth = 1.5f / layout.Scale,
+                IsAntialias = true,
+            };
+            canvas.DrawCircle(e.X, e.Y, eraserRadiusMm, ring);
+        }
+
+        canvas.Restore();
+    }
+
+    private bool EnsureCache(Page page, PageLayout layout, int w, int h)
+    {
+        if (w <= 0 || h <= 0) return false;
+
+        if (_cache is null || w != _cacheW || h != _cacheH)
+        {
+            _cache?.Dispose();
+            _cache = SKSurface.Create(new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Premul));
+            _cacheW = w;
+            _cacheH = h;
+            _cacheVersion = -1;
+            if (_cache is null) return false;
+        }
+
+        if (_cacheVersion != page.Version || !ReferenceEquals(_cachePage, page) || _cacheLayout != layout)
+        {
+            DrawAll(_cache.Canvas, page, layout);
+            _cache.Canvas.Flush();
+            _cacheVersion = page.Version;
+            _cachePage = page;
+            _cacheLayout = layout;
+        }
+
+        return true;
+    }
+
+    private static void DrawAll(SKCanvas canvas, Page page, PageLayout layout)
+    {
+        canvas.Clear(DeskColor);
+        canvas.Save();
+        canvas.Translate(layout.OffsetX, layout.OffsetY);
+        canvas.Scale(layout.Scale);
+        DrawPage(canvas, page);
+        canvas.Restore();
+    }
+
+    /// <summary>mm 좌표계 캔버스에 페이지 전체를 그린다. 내보내기·썸네일에도 쓴다.</summary>
+    public static void DrawPage(SKCanvas canvas, Page page)
+    {
         DrawPaper(canvas, page.Underlay);
+        canvas.Save();
+        canvas.ClipRect(new SKRect(0, 0, Page.WidthMm, Page.HeightMm));
         DrawUnderlay(canvas, page.Underlay);
 
-        foreach (var s in page.Strokes) DrawStroke(canvas, s);
-        if (activeStroke is not null) DrawStroke(canvas, activeStroke);
+        // 형광펜은 글자 아래에 깔린다
+        foreach (var s in page.Strokes)
+            if (BrushCatalog.Get(s.Brush).Mode == RenderMode.Highlighter) StrokePainter.Draw(canvas, s);
+        foreach (var s in page.Strokes)
+            if (BrushCatalog.Get(s.Brush).Mode != RenderMode.Highlighter) StrokePainter.Draw(canvas, s);
 
         canvas.Restore();
     }
@@ -53,48 +134,9 @@ public sealed class PageRenderer
             canvas.DrawLine(side, y, Page.WidthMm - side, y, line);
     }
 
-    /// <summary>
-    /// 연속선 렌더링(펜·붓). 점마다 굵기를 계산해 원형 캡 선분으로 잇는다.
-    /// 성능 최적화(외곽선 폴리곤, 비트맵 캐시)는 1단계에서 진행한다.
-    /// </summary>
-    public static void DrawStroke(SKCanvas canvas, Stroke stroke)
+    public void Dispose()
     {
-        var pts = stroke.Points;
-        if (pts.Count == 0) return;
-
-        var model = WidthModel.For(stroke.Brush);
-        var color = new SKColor(stroke.Color);
-        if (stroke.Brush == BrushKind.Highlighter) color = color.WithAlpha(90);
-
-        using var paint = new SKPaint
-        {
-            Color = color,
-            IsAntialias = true,
-            Style = SKPaintStyle.Stroke,
-            StrokeCap = stroke.Brush == BrushKind.Highlighter ? SKStrokeCap.Square : SKStrokeCap.Round,
-        };
-
-        if (pts.Count == 1)
-        {
-            paint.Style = SKPaintStyle.Fill;
-            var r = stroke.BaseWidthMm * model.PressureFactor(pts[0].Pressure) / 2f;
-            canvas.DrawCircle(pts[0].X, pts[0].Y, r, paint);
-            return;
-        }
-
-        var prevWidth = 0f;
-        for (var i = 1; i < pts.Count; i++)
-        {
-            var a = pts[i - 1];
-            var b = pts[i];
-            var dist = MathF.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
-            var dt = Math.Max(1, b.TimeMs - a.TimeMs);
-            var w = stroke.BaseWidthMm * model.PressureFactor(b.Pressure) * model.SpeedFactor(dist / dt);
-            w = model.Smooth(prevWidth, w);
-            prevWidth = w;
-
-            paint.StrokeWidth = w;
-            canvas.DrawLine(a.X, a.Y, b.X, b.Y, paint);
-        }
+        _cache?.Dispose();
+        _cache = null;
     }
 }
