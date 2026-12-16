@@ -33,7 +33,7 @@ internal sealed class UnderlayDto
     public string? PaperColor { get; set; }
 }
 
-/// <summary>3단계(이미지)에서 사용. 지금은 빈 목록으로 저장한다.</summary>
+/// <summary>페이지 위 이미지. asset은 assets/ 안의 파일 이름, 좌표는 mm, 회전은 도, z는 쌓이는 순서.</summary>
 internal sealed class ImageDto
 {
     public string Asset { get; set; } = "";

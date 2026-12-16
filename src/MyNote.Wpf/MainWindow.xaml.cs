@@ -68,6 +68,12 @@ public partial class MainWindow : Window
         Canvas.MouseMove += OnMouseMove;
         Canvas.MouseLeftButtonUp += OnMouseUp;
         KeyDown += OnKeyDown;
+        Canvas.Drop += OnCanvasDrop;
+        Canvas.DragOver += (_, e) =>
+        {
+            e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        };
 
         _session.Invalidated += () => Canvas.InvalidateVisual();
         _session.StateChanged += RefreshUi;
@@ -182,16 +188,21 @@ public partial class MainWindow : Window
         {
             var t = _session.Tools;
             var eraser = t.ActiveTool == Tool.Eraser;
+            var imageMode = t.ActiveTool == Tool.Image;
+            var brushMode = t.ActiveTool == Tool.Brush;
 
             foreach (var (cat, btn) in _categoryButtons)
             {
-                btn.IsChecked = !eraser && cat == t.ActiveCategory;
+                btn.IsChecked = brushMode && cat == t.ActiveCategory;
                 var info = BrushCatalog.GetCategory(cat);
                 if (info.Brushes.Count > 1) btn.ToolTip = $"{info.Name}: {BrushCatalog.Get(t.BrushFor(cat)).Name} (다시 누르면 목록)";
             }
             EraserButton.IsChecked = eraser;
+            ImageModeButton.IsChecked = imageMode;
+            DeleteImageButton.IsEnabled = _session.SelectedImage is not null;
+            WidthSlider.IsEnabled = !imageMode;
 
-            LineTypeBox.IsEnabled = !eraser;
+            LineTypeBox.IsEnabled = brushMode;
             LineTypeBox.SelectedIndex = Array.FindIndex(LineTypes, x => x.Type == t.Current.Line.Type);
 
             if (eraser)
@@ -211,7 +222,7 @@ public partial class MainWindow : Window
             WidthLabel.Text = $"{WidthSlider.Value:0.0}mm";
 
             foreach (var (sw, c) in _paletteSwatches)
-                sw.BorderBrush = !eraser && c == t.Current.Color ? Brushes.DimGray : Brushes.Transparent;
+                sw.BorderBrush = brushMode && c == t.Current.Color ? Brushes.DimGray : Brushes.Transparent;
 
             RecentBar.Children.Clear();
             foreach (var c in t.RecentColors) RecentBar.Children.Add(MakeSwatch(c));
@@ -221,7 +232,7 @@ public partial class MainWindow : Window
 
             foreach (var r in _settingRefreshers) r();
 
-            var tool = eraser ? "지우개" : t.CurrentInfo.Name;
+            var tool = eraser ? "지우개" : imageMode ? "이미지 편집" : t.CurrentInfo.Name;
             Status.Text = (_notice is null ? "" : _notice + "   |   ")
                           + $"{tool} · 획 {_session.Page.Strokes.Count}개 · 마지막 필압 {_session.LastPressure:0.00}"
                           + "   |   1~6 브러시, E 지우개, Ctrl+Z/Y, PageUp/PageDown 넘김";
@@ -378,11 +389,73 @@ public partial class MainWindow : Window
         if (ctrl && e.Key == Key.Z && !shift) _session.Undo();
         else if (ctrl && (e.Key == Key.Y || (e.Key == Key.Z && shift))) _session.Redo();
         else if (!ctrl && e.Key == Key.E) _session.Tools.SelectEraser();
+        else if (!ctrl && e.Key == Key.I) _session.Tools.SelectImageMode();
+        else if (ctrl && e.Key == Key.V) PasteImage();
+        else if (e.Key is Key.Delete or Key.Back && _session.SelectedImage is not null) _session.DeleteSelectedImage();
         else if (!ctrl && e.Key is >= Key.D1 and <= Key.D6) _session.Tools.SelectBrush((BrushKind)(e.Key - Key.D1));
         else if (e.Key is Key.PageDown or Key.Right) OnNextPage(this, e);
         else if (e.Key is Key.PageUp or Key.Left) OnPrevPage(this, e);
         else return;
         e.Handled = true;
+    }
+
+    // ================= 이미지 =================
+
+    private static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".webp"];
+
+    private void OnImageModeClick(object sender, RoutedEventArgs e)
+    {
+        _session.Tools.SelectImageMode();
+        RefreshUi(); // 이미 이미지 모드일 때 눌러도 체크 상태를 되돌린다
+    }
+
+    private void OnDeleteImage(object sender, RoutedEventArgs e) => _session.DeleteSelectedImage();
+
+    private void OnInsertImage(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "이미지 (*.png;*.jpg;*.jpeg;*.webp)|*.png;*.jpg;*.jpeg;*.webp" };
+        if (dlg.ShowDialog(this) == true) InsertImageFile(dlg.FileName);
+    }
+
+    private void OnCanvasDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        foreach (var f in files.Where(f => ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant())))
+            InsertImageFile(f);
+    }
+
+    private void InsertImageFile(string path)
+    {
+        try { InsertImageBytes(File.ReadAllBytes(path)); }
+        catch (Exception ex) { ShowError("이미지를 넣을 수 없습니다.", ex); }
+    }
+
+    /// <summary>클립보드의 그림(캡처 도구 등) 또는 이미지 파일을 붙여 넣는다.</summary>
+    private void PasteImage()
+    {
+        try
+        {
+            if (Clipboard.ContainsFileDropList())
+            {
+                foreach (var f in Clipboard.GetFileDropList().Cast<string>().Where(f => ImageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant())))
+                    InsertImageFile(f);
+            }
+            else if (Clipboard.GetImage() is { } bmp)
+            {
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                using var ms = new MemoryStream();
+                enc.Save(ms);
+                InsertImageBytes(ms.ToArray());
+            }
+        }
+        catch (Exception ex) { ShowError("붙여 넣을 수 없습니다.", ex); }
+    }
+
+    private void InsertImageBytes(byte[] data)
+    {
+        if (_session.IsBusy) return;
+        _session.InsertImage(data);
     }
 
     // ================= 페이지 =================

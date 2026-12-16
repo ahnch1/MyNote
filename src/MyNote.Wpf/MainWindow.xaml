@@ -30,6 +30,13 @@
             <ToggleButton x:Name="EraserButton" Click="OnEraserClick" ToolTip="지우개 (E / 펜 뒤쪽)" />
             <Border Style="{StaticResource Sep}" />
 
+            <!-- 이미지 (기획서 3.4) -->
+            <ToggleButton x:Name="ImageModeButton" Content="이미지 편집" Click="OnImageModeClick"
+                          ToolTip="이미지를 골라 옮기기·모서리로 크기·위 손잡이로 회전 (I)" />
+            <Button Content="사진 넣기" Click="OnInsertImage" ToolTip="PNG·JPG·WEBP 넣기 (파일을 끌어다 놓거나 Ctrl+V로 붙여 넣어도 됩니다)" />
+            <Button x:Name="DeleteImageButton" Content="이미지 삭제" Click="OnDeleteImage" ToolTip="선택한 이미지 삭제 (Delete)" />
+            <Border Style="{StaticResource Sep}" />
+
             <ComboBox x:Name="LineTypeBox" Width="120" VerticalAlignment="Center" Focusable="False"
                       SelectionChanged="OnLineTypeChanged" />
             <Border Style="{StaticResource Sep}" />
@@ -116,6 +123,6 @@
             </StackPanel>
         </Border>
 
-        <skia:SKElement x:Name="Canvas" PaintSurface="OnPaintSurface" />
+        <skia:SKElement x:Name="Canvas" PaintSurface="OnPaintSurface" AllowDrop="True" />
     </DockPanel>
 </Window>

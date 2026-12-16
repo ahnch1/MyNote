@@ -38,4 +38,10 @@ public static class DnoteEntries
     public static string PageJson(string pageId) => $"pages/{pageId}.json";
     public static string Ink(string pageId) => $"pages/{pageId}.ink";
     public static string Thumb(string pageId) => $"thumbs/{pageId}.webp";
+    public const string AssetsDir = "assets";
+    public static string Asset(string name) => $"assets/{name}";
+
+    /// <summary>자산 이름에 경로 문자가 섞여 작업 폴더 밖을 가리키지 않게 한다.</summary>
+    public static bool IsSafeAssetName(string name) =>
+        name.Length is > 0 and <= 80 && name[0] != '.' && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.');
 }

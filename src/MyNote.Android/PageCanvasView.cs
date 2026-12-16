@@ -9,6 +9,7 @@ namespace MyNote.Android;
 /// 편집 화면 캔버스. 입력을 EditorSession에 넘기고 그리기만 한다 (기획서 3.6).
 /// - 펜(스타일러스)과 펜 뒤쪽 지우개만 필기한다. 손바닥이 먼저 닿아 있어도 펜이 들어오면 펜만 따라간다.
 /// - 손가락 한 개로 좌우로 밀면 페이지를 넘긴다. 펜이 닿아 있거나 가까이 있는 동안(및 직후)에는 무시한다.
+/// - 이미지 편집 모드에서는 이미지를 누른 손가락으로 이미지를 옮긴다. 빈 곳을 누른 손가락은 넘김에 쓴다.
 /// </summary>
 public sealed class PageCanvasView : SKCanvasView
 {
@@ -72,6 +73,14 @@ public sealed class PageCanvasView : SKCanvasView
                 var kind = KindOf(e.GetToolType(i));
                 if (kind == PointerKind.Touch)
                 {
+                    if (_activePointerId == -1 && e.ActionMasked == MotionEventActions.Down
+                        && _session.Tools.ActiveTool == Tool.Image
+                        && _session.PointerDown(kind, e.GetX(i), e.GetY(i), e.EventTime, 1f))
+                    {
+                        _activePointerId = e.GetPointerId(i);
+                        _swipePointerId = -1;
+                        break;
+                    }
                     StartSwipe(e, i);
                     break;
                 }
@@ -91,7 +100,7 @@ public sealed class PageCanvasView : SKCanvasView
             {
                 var i = e.FindPointerIndex(_activePointerId);
                 if (i < 0) break;
-                _lastPenTime = e.EventTime;
+                if (KindOf(e.GetToolType(i)) != PointerKind.Touch) _lastPenTime = e.EventTime;
                 // 프레임 사이에 모인 과거 입력점까지 모두 반영해 선을 매끄럽게 한다.
                 for (var h = 0; h < e.HistorySize; h++)
                     _session.PointerMove(e.GetHistoricalX(i, h), e.GetHistoricalY(i, h), e.GetHistoricalEventTime(h),

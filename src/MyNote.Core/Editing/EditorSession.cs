@@ -31,6 +31,13 @@ public sealed class EditorSession : IDisposable
     private RemoveStrokesEdit? _eraseEdit;
     private SKPoint? _eraserMm;
 
+    // 이미지 편집
+    private enum ImageDrag { None, Move, Resize, Rotate }
+    private ImageDrag _imageDrag;
+    private int _dragCorner;
+    private SKPoint _dragStartMm;
+    private ImagePlacement _dragStartPlacement;
+
     // 페이지 넘김 애니메이션
     private const double TransitionSeconds = 0.24;
     private SKImage? _transitionFrom;
@@ -39,8 +46,22 @@ public sealed class EditorSession : IDisposable
 
     public EditorSession()
     {
-        Tools.Changed += () => StateChanged?.Invoke();
+        Tools.Changed += () =>
+        {
+            if (Tools.ActiveTool != Tool.Image && SelectedImage is not null)
+            {
+                SelectedImage = null;
+                Invalidated?.Invoke();
+            }
+            StateChanged?.Invoke();
+        };
     }
+
+    /// <summary>이미지 편집 모드에서 선택한 이미지.</summary>
+    public PageImage? SelectedImage { get; private set; }
+
+    /// <summary>이미지 손잡이 크기(화면 픽셀). 호스트가 화면 밀도에 맞춰 정한다.</summary>
+    public float HandleRadiusPx { get; set; } = 12f;
 
     public Page Page { get; private set; } = new();
     public ToolSettings Tools { get; } = new();
@@ -55,6 +76,8 @@ public sealed class EditorSession : IDisposable
         _builder.Cancel();
         _eraseEdit = null;
         _eraserMm = null;
+        _imageDrag = ImageDrag.None;
+        SelectedImage = null;
         Page = page;
         History = history;
         Invalidated?.Invoke();
@@ -85,7 +108,7 @@ public sealed class EditorSession : IDisposable
     /// <summary>도구·실행 취소 가능 여부 등 도구 막대에 보이는 상태가 바뀔 때.</summary>
     public event Action? StateChanged;
 
-    public bool IsBusy => _builder.Current is not null || _eraseEdit is not null;
+    public bool IsBusy => _builder.Current is not null || _eraseEdit is not null || _imageDrag != ImageDrag.None;
     public bool CanUndo => History.CanUndo && !IsBusy;
     public bool CanRedo => History.CanRedo && !IsBusy;
     public float LastPressure { get; private set; }
@@ -95,8 +118,17 @@ public sealed class EditorSession : IDisposable
     /// <returns>입력을 받았으면 true (손가락 등 무시한 입력은 false)</returns>
     public bool PointerDown(PointerKind kind, float px, float py, long timeMs, float pressure, float tilt = 0f)
     {
-        if (kind == PointerKind.Touch || _layout.Scale <= 0f) return false;
+        if (_layout.Scale <= 0f) return false;
         if (IsBusy) return true;
+
+        // 이미지 편집 모드에서는 손가락으로도 이미지를 옮길 수 있다. 이미지 밖을 누른 손가락은 넘김에 쓰도록 돌려준다.
+        if (Tools.ActiveTool == Tool.Image && kind != PointerKind.PenEraser)
+        {
+            var handled = ImagePointerDown(_layout.ToMm(px, py));
+            return handled || kind != PointerKind.Touch;
+        }
+
+        if (kind == PointerKind.Touch) return false;
         EndTransition(); // 넘기는 중에 펜을 대면 바로 새 페이지에 쓴다
 
         LastPressure = pressure;
@@ -130,7 +162,11 @@ public sealed class EditorSession : IDisposable
     public void PointerMove(float px, float py, long timeMs, float pressure, float tilt = 0f)
     {
         LastPressure = pressure;
-        if (_eraseEdit is not null)
+        if (_imageDrag != ImageDrag.None)
+        {
+            ImagePointerMove(_layout.ToMm(px, py));
+        }
+        else if (_eraseEdit is not null)
         {
             var mm = _layout.ToMm(px, py);
             // 빠르게 움직여도 빈틈없이 지우도록 이전 위치와의 사이를 촘촘히 검사
@@ -152,7 +188,13 @@ public sealed class EditorSession : IDisposable
 
     public void PointerUp()
     {
-        if (_eraseEdit is not null)
+        if (_imageDrag != ImageDrag.None)
+        {
+            if (SelectedImage is { } img && img.Placement != _dragStartPlacement)
+                History.Push(new PlaceImageEdit(img, _dragStartPlacement, img.Placement));
+            _imageDrag = ImageDrag.None;
+        }
+        else if (_eraseEdit is not null)
         {
             if (_eraseEdit.Count > 0) History.Push(_eraseEdit);
             _eraseEdit = null;
@@ -171,6 +213,12 @@ public sealed class EditorSession : IDisposable
 
     public void PointerCancel()
     {
+        if (_imageDrag != ImageDrag.None && SelectedImage is { } img)
+        {
+            img.Placement = _dragStartPlacement;
+            Page.MarkChanged();
+        }
+        _imageDrag = ImageDrag.None;
         _builder.Cancel();
         if (_eraseEdit is { Count: > 0 }) History.Push(_eraseEdit);
         _eraseEdit = null;
@@ -194,11 +242,117 @@ public sealed class EditorSession : IDisposable
         if (changed) Page.MarkChanged();
     }
 
+    // ---------------- 이미지 ----------------
+
+    private bool ImagePointerDown(SKPoint mm)
+    {
+        var handleMm = HandleRadiusPx * 1.4f / _layout.Scale; // 손잡이는 보이는 것보다 조금 넓게 잡힌다
+
+        // 1) 선택된 이미지의 손잡이
+        if (SelectedImage is { } sel)
+        {
+            var p = sel.Placement;
+            var rot = ImageGeometry.RotateHandle(p, PageRenderer.RotateHandleOffsetMm(_layout, HandleRadiusPx));
+            if (SKPoint.Distance(rot, mm) <= handleMm)
+                return BeginImageDrag(ImageDrag.Rotate, mm, sel);
+
+            for (var i = 0; i < 4; i++)
+            {
+                if (SKPoint.Distance(ImageGeometry.Corner(p, i), mm) > handleMm) continue;
+                _dragCorner = i;
+                return BeginImageDrag(ImageDrag.Resize, mm, sel);
+            }
+        }
+
+        // 2) 맨 위 이미지부터 본문 판정
+        for (var i = Page.Images.Count - 1; i >= 0; i--)
+        {
+            var img = Page.Images[i];
+            if (ImageGeometry.Contains(img.Placement, mm))
+                return BeginImageDrag(ImageDrag.Move, mm, img);
+        }
+
+        // 3) 빈 곳: 선택 해제
+        if (SelectedImage is not null)
+        {
+            SelectedImage = null;
+            Invalidated?.Invoke();
+            StateChanged?.Invoke();
+        }
+        return false;
+    }
+
+    private bool BeginImageDrag(ImageDrag kind, SKPoint mm, PageImage img)
+    {
+        var changedSelection = SelectedImage != img;
+        SelectedImage = img;
+        _imageDrag = kind;
+        _dragStartMm = mm;
+        _dragStartPlacement = img.Placement;
+        Invalidated?.Invoke();
+        if (changedSelection) StateChanged?.Invoke();
+        return true;
+    }
+
+    private void ImagePointerMove(SKPoint mm)
+    {
+        if (SelectedImage is not { } img) return;
+        var start = _dragStartPlacement;
+        img.Placement = _imageDrag switch
+        {
+            ImageDrag.Move => ImageGeometry.Move(start, mm.X - _dragStartMm.X, mm.Y - _dragStartMm.Y),
+            ImageDrag.Resize => ImageGeometry.ResizeFromCorner(start, _dragCorner, mm),
+            ImageDrag.Rotate => ImageGeometry.RotateToward(start, mm),
+            _ => start,
+        };
+        Page.MarkChanged();
+        Invalidated?.Invoke();
+    }
+
+    /// <summary>
+    /// 이미지 파일(PNG·JPG·WEBP)을 넣는다. 줄이고 방향을 바로잡아 노트 안에 복사한 뒤, 이미지 편집 모드로 바꾸고 선택한다.
+    /// </summary>
+    public PageImage InsertImage(byte[] fileData)
+    {
+        var asset = ImageImport.Import(fileData);
+        var img = new PageImage(asset, ImageImport.InitialPlacement(asset, new SKPoint(Page.WidthMm / 2f, Page.HeightMm / 2f)));
+        var index = Page.Images.Count;
+        Page.Images.Add(img);
+        History.Push(new AddImageEdit(img, index));
+        Page.MarkChanged();
+
+        Tools.SelectImageMode(); // StateChanged 발생
+        SelectedImage = img;
+        Invalidated?.Invoke();
+        StateChanged?.Invoke();
+        return img;
+    }
+
+    public void DeleteSelectedImage()
+    {
+        if (IsBusy || SelectedImage is not { } img) return;
+        var index = Page.Images.IndexOf(img);
+        if (index < 0) return;
+        Page.Images.RemoveAt(index);
+        History.Push(new RemoveImageEdit(img, index));
+        Page.MarkChanged();
+        SelectedImage = null;
+        Invalidated?.Invoke();
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>실행 취소 등으로 선택한 이미지가 페이지에서 빠졌으면 선택을 푼다.</summary>
+    private void ValidateSelection()
+    {
+        if (SelectedImage is not null && !Page.Images.Contains(SelectedImage)) SelectedImage = null;
+    }
+
     // ---------------- 명령 ----------------
 
     public void Undo()
     {
         if (IsBusy || !History.Undo(Page)) return;
+        ValidateSelection();
         Invalidated?.Invoke();
         StateChanged?.Invoke();
     }
@@ -206,6 +360,7 @@ public sealed class EditorSession : IDisposable
     public void Redo()
     {
         if (IsBusy || !History.Redo(Page)) return;
+        ValidateSelection();
         Invalidated?.Invoke();
         StateChanged?.Invoke();
     }
@@ -238,7 +393,8 @@ public sealed class EditorSession : IDisposable
             EndTransition();
         }
 
-        _renderer.Render(canvas, Page, _layout, widthPx, heightPx, _builder.Current, _eraserMm, Tools.EraserRadiusMm);
+        _renderer.Render(canvas, Page, _layout, widthPx, heightPx, _builder.Current, _eraserMm, Tools.EraserRadiusMm,
+            selectedImage: SelectedImage, handleRadiusPx: HandleRadiusPx);
     }
 
     public void Dispose()

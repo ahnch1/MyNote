@@ -6,7 +6,7 @@ namespace MyNote.Core.Storage;
 
 public sealed record NotebookInfo(string Id, string Title, int PageCount, DateTimeOffset CreatedAt);
 
-/// <summary>노트북 ↔ .dnote 항목(manifest.json, pages/*.json, pages/*.ink).</summary>
+/// <summary>노트북 ↔ .dnote 항목(manifest.json, pages/*.json, pages/*.ink, assets/*).</summary>
 public static class NotebookSerializer
 {
     public const int FormatVersion = 1;
@@ -45,6 +45,16 @@ public static class NotebookSerializer
             LineColor = ColorHex(page.Underlay.LineColor),
             PaperColor = ColorHex(page.Underlay.PaperColor),
         },
+        Images = page.Images.Select((img, z) => new ImageDto
+        {
+            Asset = img.Asset.Name,
+            X = img.Placement.X,
+            Y = img.Placement.Y,
+            W = img.Placement.W,
+            H = img.Placement.H,
+            Rotation = img.Placement.Rotation,
+            Z = z,
+        }).ToList(),
         InkFile = Path.GetFileName(DnoteEntries.Ink(page.Id)),
     }, DnoteJsonContext.Pretty.PageDto);
 
@@ -69,6 +79,7 @@ public static class NotebookSerializer
             DefaultUnderlay = ParseUnderlay(m.DefaultUnderlay),
         };
 
+        var assets = new Dictionary<string, ImageAsset?>(); // 여러 페이지가 같은 이미지를 쓰면 한 번만 읽는다
         foreach (var id in m.PageOrder)
         {
             var json = src.Read(DnoteEntries.PageJson(id)) ?? throw new InvalidDataException($"페이지 정보가 없습니다: {id}");
@@ -86,11 +97,31 @@ public static class NotebookSerializer
 
             var ink = src.Read("pages/" + (string.IsNullOrEmpty(dto.InkFile) ? Path.GetFileName(DnoteEntries.Ink(id)) : dto.InkFile));
             if (ink is not null) page.Strokes.AddRange(InkCodec.Decode(ink));
+
+            foreach (var im in dto.Images.OrderBy(i => i.Z))
+            {
+                if (!assets.TryGetValue(im.Asset, out var asset))
+                {
+                    asset = DnoteEntries.IsSafeAssetName(im.Asset) && src.Read(DnoteEntries.Asset(im.Asset)) is { } data
+                        ? TryLoadAsset(im.Asset, data)
+                        : null;
+                    assets[im.Asset] = asset;
+                }
+                // 이미지 파일이 없거나 망가졌으면 그 이미지만 빼고 연다
+                if (asset is null || im.W <= 0 || im.H <= 0) continue;
+                page.Images.Add(new PageImage(asset, new ImagePlacement(im.X, im.Y, im.W, im.H, im.Rotation)));
+            }
             nb.Pages.Add(page);
         }
 
         if (nb.Pages.Count == 0) nb.Pages.Add(nb.NewPage());
         return nb;
+    }
+
+    private static ImageAsset? TryLoadAsset(string name, byte[] data)
+    {
+        try { return ImageAsset.FromFile(name, data); }
+        catch (InvalidDataException) { return null; }
     }
 
     private static ManifestDto ReadManifest(IEntrySource src)

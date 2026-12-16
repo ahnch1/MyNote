@@ -1,4 +1,5 @@
 using MyNote.Core.Brushes;
+using MyNote.Core.Geometry;
 using MyNote.Core.Model;
 using SkiaSharp;
 
@@ -18,7 +19,8 @@ public sealed class PageRenderer : IDisposable
     private PageLayout _cacheLayout;
 
     public void Render(SKCanvas canvas, Page page, PageLayout layout, int widthPx, int heightPx,
-        Stroke? activeStroke = null, SKPoint? eraserMm = null, float eraserRadiusMm = 0f, float offsetX = 0f)
+        Stroke? activeStroke = null, SKPoint? eraserMm = null, float eraserRadiusMm = 0f, float offsetX = 0f,
+        PageImage? selectedImage = null, float handleRadiusPx = 0f)
     {
         if (!EnsureCache(page, layout, widthPx, heightPx))
         {
@@ -31,7 +33,7 @@ public sealed class PageRenderer : IDisposable
             canvas.DrawSurface(_cache, offsetX, 0);
         }
 
-        if (activeStroke is null && eraserMm is null) return;
+        if (activeStroke is null && eraserMm is null && selectedImage is null) return;
 
         canvas.Save();
         canvas.Translate(layout.OffsetX, layout.OffsetY);
@@ -51,6 +53,8 @@ public sealed class PageRenderer : IDisposable
             };
             canvas.DrawCircle(e.X, e.Y, eraserRadiusMm, ring);
         }
+
+        if (selectedImage is not null) DrawSelection(canvas, selectedImage.Placement, layout, handleRadiusPx);
 
         canvas.Restore();
     }
@@ -102,6 +106,9 @@ public sealed class PageRenderer : IDisposable
         canvas.ClipRect(new SKRect(0, 0, Page.WidthMm, Page.HeightMm));
         DrawUnderlay(canvas, page.Underlay);
 
+        // 이미지는 언더레이 위, 필기 아래 (기획서 3.4)
+        foreach (var img in page.Images) DrawImage(canvas, img);
+
         // 형광펜은 글자 아래에 깔린다
         foreach (var s in page.Strokes)
             if (BrushCatalog.Get(s.Brush).Mode == RenderMode.Highlighter) StrokePainter.Draw(canvas, s);
@@ -110,6 +117,52 @@ public sealed class PageRenderer : IDisposable
 
         canvas.Restore();
     }
+
+    private static readonly SKSamplingOptions ImageSampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
+
+    private static void DrawImage(SKCanvas canvas, PageImage img)
+    {
+        var p = img.Placement;
+        canvas.Save();
+        canvas.Translate(p.Center.X, p.Center.Y);
+        canvas.RotateDegrees(p.Rotation);
+        canvas.DrawImage(img.Asset.Image, new SKRect(-p.W / 2f, -p.H / 2f, p.W / 2f, p.H / 2f), ImageSampling);
+        canvas.Restore();
+    }
+
+    /// <summary>이미지 편집 모드에서 선택한 이미지의 테두리와 손잡이 (화면 픽셀 크기 고정).</summary>
+    private static void DrawSelection(SKCanvas canvas, ImagePlacement p, PageLayout layout, float handleRadiusPx)
+    {
+        var px = 1f / layout.Scale;  // 1 화면 픽셀 = px mm
+        var r = handleRadiusPx * px;
+        var accent = new SKColor(0xFF2F7A63);
+
+        using var line = new SKPaint { Color = accent, Style = SKPaintStyle.Stroke, StrokeWidth = 2f * px, IsAntialias = true };
+        using var fill = new SKPaint { Color = SKColors.White, Style = SKPaintStyle.Fill, IsAntialias = true };
+
+        canvas.Save();
+        canvas.Translate(p.Center.X, p.Center.Y);
+        canvas.RotateDegrees(p.Rotation);
+        canvas.DrawRect(new SKRect(-p.W / 2f, -p.H / 2f, p.W / 2f, p.H / 2f), line);
+        canvas.Restore();
+
+        var top = ImageGeometry.ToWorld(p, new SKPoint(0, -p.H / 2f));
+        var rot = ImageGeometry.RotateHandle(p, RotateHandleOffsetMm(layout, handleRadiusPx));
+        canvas.DrawLine(top, rot, line);
+        canvas.DrawCircle(rot, r * 0.8f, fill);
+        canvas.DrawCircle(rot, r * 0.8f, line);
+
+        for (var i = 0; i < 4; i++)
+        {
+            var c = ImageGeometry.Corner(p, i);
+            var rect = new SKRect(c.X - r * 0.6f, c.Y - r * 0.6f, c.X + r * 0.6f, c.Y + r * 0.6f);
+            canvas.DrawRect(rect, fill);
+            canvas.DrawRect(rect, line);
+        }
+    }
+
+    /// <summary>회전 손잡이가 위쪽 가장자리에서 떨어진 거리 (mm). 화면에서 손잡이 3개 크기만큼.</summary>
+    public static float RotateHandleOffsetMm(PageLayout layout, float handleRadiusPx) => handleRadiusPx * 3f / layout.Scale;
 
     private static void DrawPaper(SKCanvas canvas, Underlay u)
     {

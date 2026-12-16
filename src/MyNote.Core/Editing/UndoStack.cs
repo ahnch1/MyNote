@@ -97,3 +97,24 @@ public sealed class UndoStack
         _redo.Clear();
     }
 }
+
+/// <summary>이미지 삽입.</summary>
+public sealed class AddImageEdit(PageImage image, int index) : IEdit
+{
+    public void Undo(Page page) => page.Images.Remove(image);
+    public void Redo(Page page) => page.Images.Insert(Math.Min(index, page.Images.Count), image);
+}
+
+/// <summary>이미지 삭제.</summary>
+public sealed class RemoveImageEdit(PageImage image, int index) : IEdit
+{
+    public void Undo(Page page) => page.Images.Insert(Math.Min(index, page.Images.Count), image);
+    public void Redo(Page page) => page.Images.Remove(image);
+}
+
+/// <summary>이미지 이동·크기·회전.</summary>
+public sealed class PlaceImageEdit(PageImage image, ImagePlacement before, ImagePlacement after) : IEdit
+{
+    public void Undo(Page page) => image.Placement = before;
+    public void Redo(Page page) => image.Placement = after;
+}

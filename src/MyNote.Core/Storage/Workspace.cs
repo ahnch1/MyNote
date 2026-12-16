@@ -20,6 +20,7 @@ public sealed class Workspace
 
     private readonly Dictionary<string, int> _savedVersions = new();
     private readonly HashSet<string> _staleThumbs = new();
+    private readonly HashSet<string> _savedAssets = new(StringComparer.OrdinalIgnoreCase);
     private string? _savedManifestKey;
     private bool _dirty;
 
@@ -95,6 +96,10 @@ public sealed class Workspace
         foreach (var page in nb.Pages)
         {
             if (_savedVersions.TryGetValue(page.Id, out var v) && v == page.Version) continue;
+            // 이미지 파일을 페이지 정보보다 먼저 쓴다 (도중에 꺼져도 페이지가 없는 이미지를 가리키지 않게)
+            foreach (var img in page.Images)
+                if (_savedAssets.Add(img.Asset.Name))
+                    AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Asset(img.Asset.Name)), img.Asset.Data);
             AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Ink(page.Id)), NotebookSerializer.Ink(page));
             AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.PageJson(page.Id)), NotebookSerializer.PageJson(page));
             _savedVersions[page.Id] = page.Version;
@@ -134,6 +139,7 @@ public sealed class Workspace
         Flush(nb);
         if (!_dirty && File.Exists(SourcePath)) return;
 
+        RemoveUnusedAssets(nb);
         foreach (var page in nb.Pages)
             if (_staleThumbs.Remove(page.Id))
                 AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Thumb(page.Id)), ThumbnailRenderer.RenderWebp(page));
@@ -143,8 +149,29 @@ public sealed class Workspace
         WriteSession();
     }
 
+    /// <summary>
+    /// 어느 페이지에서도 쓰지 않는 이미지 파일을 지운다. 묶을 때만 정리하므로,
+    /// 지운 뒤 실행 취소로 이미지를 되살리면 다음 저장 때 다시 쓴다 (내용은 메모리에 있다).
+    /// </summary>
+    private void RemoveUnusedAssets(Notebook nb)
+    {
+        var used = nb.Pages.SelectMany(p => p.Images).Select(i => i.Asset.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dir = Path.Combine(WorkDir, DnoteEntries.AssetsDir);
+        if (!Directory.Exists(dir)) return;
+        foreach (var file in Directory.GetFiles(dir))
+        {
+            var name = Path.GetFileName(file);
+            if (used.Contains(name)) continue;
+            File.Delete(file);
+            _savedAssets.Remove(name);
+            _dirty = true;
+        }
+    }
+
     private void MarkAllSaved(Notebook nb)
     {
+        _savedAssets.Clear();
+        foreach (var img in nb.Pages.SelectMany(p => p.Images)) _savedAssets.Add(img.Asset.Name);
         _savedVersions.Clear();
         foreach (var p in nb.Pages) _savedVersions[p.Id] = p.Version;
         _savedManifestKey = ManifestKey(nb);

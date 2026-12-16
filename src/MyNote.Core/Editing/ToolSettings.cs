@@ -7,6 +7,8 @@ public enum Tool
 {
     Brush,
     Eraser,
+    /// <summary>이미지 편집 모드: 필기하지 않고 이미지를 고르고 옮긴다 (기획서 3.4).</summary>
+    Image,
 }
 
 /// <summary>브러시별로 기억하는 설정.</summary>
@@ -86,6 +88,12 @@ public sealed class ToolSettings
     public void SelectEraser()
     {
         ActiveTool = Tool.Eraser;
+        Changed?.Invoke();
+    }
+
+    public void SelectImageMode()
+    {
+        ActiveTool = Tool.Image;
         Changed?.Invoke();
     }
 

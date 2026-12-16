@@ -35,6 +35,7 @@ public class MainActivity : Activity
 
     private const int RequestImport = 1;
     private const int RequestExport = 2;
+    private const int RequestImage = 3;
 
     private NotebookLibrary _library = null!;
     private NotebookSession _nb = null!;
@@ -47,6 +48,7 @@ public class MainActivity : Activity
     private View _undoDeleteBar = null!;
     private readonly Dictionary<BrushCategory, View> _categoryButtons = new();
     private View _eraserButton = null!;
+    private TextView _imageModeButton = null!, _deleteImageButton = null!;
     private TextView _lineButton = null!, _widthButton = null!, _undoButton = null!, _redoButton = null!;
     private View _colorSwatch = null!;
 
@@ -61,6 +63,7 @@ public class MainActivity : Activity
         _ws = opened.Workspace;
         _nb = new NotebookSession(opened.Notebook, _library.LastPageIndex);
 
+        _session.HandleRadiusPx = 14f * Resources!.DisplayMetrics!.Density;
         _saveRunnable = new Java.Lang.Runnable(SaveWork);
         _hideUndoRunnable = new Java.Lang.Runnable(() => _undoDeleteBar.Visibility = ViewStates.Gone);
 
@@ -126,6 +129,12 @@ public class MainActivity : Activity
         }
         _eraserButton = AddIconButton(row, BrushCatalog.EraserIconKey, false, _ => _session.Tools.SelectEraser());
         _eraserButton.ContentDescription = "지우개";
+        AddSeparator(row);
+
+        // 이미지 (기획서 3.4): 편집 모드에서 이미지를 골라 옮기기·모서리로 크기·위 손잡이로 회전
+        _imageModeButton = AddButton(row, "이미지 편집", _ => _session.Tools.SelectImageMode());
+        AddButton(row, "사진 넣기", _ => PickImage());
+        _deleteImageButton = AddButton(row, "삭제", _ => _session.DeleteSelectedImage());
         AddSeparator(row);
 
         _lineButton = AddButton(row, "실선", ShowLineTypeMenu);
@@ -249,13 +258,23 @@ public class MainActivity : Activity
     {
         var t = _session.Tools;
         var eraser = t.ActiveTool == Tool.Eraser;
+        var imageMode = t.ActiveTool == Tool.Image;
+        var brushMode = t.ActiveTool == Tool.Brush;
 
-        foreach (var (cat, btn) in _categoryButtons) SetIconSelected(btn, !eraser && cat == t.ActiveCategory);
+        foreach (var (cat, btn) in _categoryButtons) SetIconSelected(btn, brushMode && cat == t.ActiveCategory);
         SetIconSelected(_eraserButton, eraser);
+        var imageBg = Rounded(imageMode ? SelectedColor : ButtonColor, Dp(6));
+        if (imageMode) imageBg.SetStroke(Dp(1.5f), SelectedStroke);
+        _imageModeButton.Background = imageBg;
+        var hasSelection = _session.SelectedImage is not null;
+        _deleteImageButton.Enabled = hasSelection;
+        _deleteImageButton.Alpha = hasSelection ? 1f : 0.4f;
 
         _lineButton.Text = LineTypes.First(x => x.Type == t.Current.Line.Type).Name;
-        _lineButton.Enabled = !eraser;
-        _lineButton.Alpha = eraser ? 0.4f : 1f;
+        _lineButton.Enabled = brushMode;
+        _lineButton.Alpha = brushMode ? 1f : 0.4f;
+        _widthButton.Enabled = !imageMode;
+        _widthButton.Alpha = imageMode ? 0.4f : 1f;
         _widthButton.Text = eraser ? $"지우개 {t.EraserRadiusMm:0.0}mm" : $"{t.Current.WidthMm:0.0}mm";
         _colorSwatch.Background = Oval(ToAndroid(t.Current.Color), Color.ParseColor("#776F64"));
 
@@ -479,6 +498,14 @@ public class MainActivity : Activity
 
     // ================= 노트 파일 =================
 
+    /// <summary>갤러리·파일에서 PNG·JPG·WEBP를 고른다.</summary>
+    private void PickImage()
+    {
+        var intent = new Intent(Intent.ActionOpenDocument).AddCategory(Intent.CategoryOpenable).SetType("image/*")
+            .PutExtra(Intent.ExtraMimeTypes, new[] { "image/png", "image/jpeg", "image/webp" });
+        StartActivityForResult(intent, RequestImage);
+    }
+
     private void ShowNotebookMenu(View anchor)
     {
         var menu = new PopupMenu(this, anchor);
@@ -548,6 +575,14 @@ public class MainActivity : Activity
                 var path = _library.Import(input);
                 SwitchNotebook(() => _library.Open(path));
             }
+            else if (requestCode == RequestImage)
+            {
+                using var input = ContentResolver!.OpenInputStream(uri) ?? throw new IOException("파일을 열 수 없습니다.");
+                using var ms = new MemoryStream();
+                input.CopyTo(ms);
+                if (!_session.IsBusy) _session.InsertImage(ms.ToArray());
+                return;
+            }
             else if (requestCode == RequestExport)
             {
                 if (!PackNow()) return;
@@ -559,7 +594,12 @@ public class MainActivity : Activity
         }
         catch (Exception ex)
         {
-            ShowError(requestCode == RequestImport ? "가져올 수 없는 파일입니다." : "내보내지 못했습니다.", ex);
+            ShowError(requestCode switch
+            {
+                RequestImport => "가져올 수 없는 파일입니다.",
+                RequestImage => "이미지를 넣을 수 없습니다.",
+                _ => "내보내지 못했습니다.",
+            }, ex);
         }
     }
 
