@@ -529,9 +529,11 @@ public partial class MainActivity : Activity
         _prevButton = AddButton(bar, "‹", _ => _nb.Prev());
         _pageLabel = new TextView(this) { TextSize = 16f, Gravity = GravityFlags.Center };
         _pageLabel.SetTextColor(Color.ParseColor("#2B2B2B"));
+        _pageLabel.Click += (_, _) => ShowPageList();
         bar.AddView(_pageLabel, new LinearLayout.LayoutParams(Dp(90), ViewGroup.LayoutParams.WrapContent));
         AddButton(bar, "›", _ => NextPage());
         AddButton(bar, "＋", _ => _nb.AddPageAfterCurrent());
+        AddButton(bar, "목록", _ => ShowPageList());
 
         bar.AddView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
         AddButton(bar, "표지", _ => ShowCoverDialog());
@@ -594,10 +596,7 @@ public partial class MainActivity : Activity
             .SetMessage($"{_nb.CurrentIndex + 1}쪽을 삭제할까요? 삭제한 직후에는 되돌릴 수 있습니다.")!
             .SetPositiveButton("삭제", (_, _) =>
             {
-                if (!_nb.DeleteCurrentPage()) return;
-                _undoDeleteBar.Visibility = ViewStates.Visible;
-                _handler.RemoveCallbacks(_hideUndoRunnable);
-                _handler.PostDelayed(_hideUndoRunnable, 6000);
+                if (_nb.DeleteCurrentPage()) ShowUndoDeleteBar();
             })!
             .SetNegativeButton("취소", (_, _) => { })!
             .Show();
@@ -627,8 +626,14 @@ public partial class MainActivity : Activity
         items.Add(0, 2, 2, "새 노트");
         items.Add(0, 5, 3, "표지 꾸미기");
         items.Add(0, 6, 4, "속지");
-        items.Add(0, 3, 5, "가져오기 (.dnote)");
-        items.Add(0, 4, 6, "내보내기 (.dnote)");
+        items.Add(0, 7, 5, "페이지 목록");
+        items.Add(0, 3, 6, "가져오기 (.dnote)");
+        items.Add(0, 4, 7, "내보내기 (.dnote)");
+        items.Add(0, 8, 8, "PDF로 내보내기 (모든 페이지)");
+        items.Add(0, 9, 9, "PNG로 내보내기 (이 페이지)");
+        items.Add(0, 10, 10, "백업 만들기 (모든 노트)");
+        items.Add(0, 11, 11, "백업에서 가져오기");
+        items.Add(0, 12, 12, "이 노트 삭제");
         menu.MenuItemClick += (_, e) =>
         {
             switch (e.Item!.ItemId)
@@ -637,6 +642,12 @@ public partial class MainActivity : Activity
                 case 2: AskNewNotebook(); break;
                 case 5: ShowCoverDialog(); break;
                 case 6: ShowUnderlayDialog(); break;
+                case 7: ShowPageList(); break;
+                case 8: ExportPdf(); break;
+                case 9: ExportPng(); break;
+                case 10: CreateBackup(); break;
+                case 11: RestoreBackup(); break;
+                case 12: ConfirmDeleteCurrentNotebook(); break;
                 case 3:
                     StartActivityForResult(new Intent(Intent.ActionOpenDocument).AddCategory(Intent.CategoryOpenable).SetType("*/*"), RequestImport);
                     break;
@@ -674,6 +685,7 @@ public partial class MainActivity : Activity
         base.OnActivityResult(requestCode, resultCode, data);
         if (resultCode == Result.Ok && HandleCoverImageResult(requestCode, data)) return;
         if (resultCode != Result.Ok || data?.Data is not { } uri) return;
+        if (HandleFinishResult(requestCode, uri)) return;
         try
         {
             if (requestCode == RequestImport)

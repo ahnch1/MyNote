@@ -61,14 +61,34 @@ public sealed class NotebookSession : IDisposable
         GoTo(CurrentIndex + 1);
     }
 
-    public bool DeleteCurrentPage()
+    public bool DeleteCurrentPage() => DeletePage(CurrentIndex);
+
+    /// <summary>
+    /// 페이지 하나를 지운다 (페이지 목록에서도 쓴다). 지운 페이지가 현재 페이지면 그 자리의 페이지를,
+    /// 아니면 보던 페이지를 계속 보여 준다. 직후에는 <see cref="UndoDelete"/>로 되돌릴 수 있다.
+    /// </summary>
+    public bool DeletePage(int index)
     {
-        if (!CanDeletePage) return false;
-        var index = CurrentIndex;
-        var page = CurrentPage;
+        if (!CanDeletePage || index < 0 || index >= PageCount) return false;
+        var current = CurrentPage;
+        var page = Notebook.Pages[index];
         Notebook.Pages.RemoveAt(index);
-        _lastDeleted = (page, index);
-        Show(Math.Min(index, PageCount - 1));
+        _lastDeleted = (page, index); // 실행 취소 기록은 남겨 둔다 (되돌리면 이어서 쓴다)
+        Show(page == current ? Math.Min(index, PageCount - 1) : Notebook.Pages.IndexOf(current));
+        return true;
+    }
+
+    /// <summary>페이지 순서 바꾸기 (페이지 목록). 보던 페이지는 그대로 보여 준다.</summary>
+    public bool MovePage(int from, int to)
+    {
+        if (Editor.IsBusy || from < 0 || from >= PageCount || to < 0 || to >= PageCount || from == to) return false;
+        var current = CurrentPage;
+        var page = Notebook.Pages[from];
+        Notebook.Pages.RemoveAt(from);
+        Notebook.Pages.Insert(to, page);
+        _lastDeleted = null; // 지운 자리가 달라졌으므로
+        CurrentIndex = Notebook.Pages.IndexOf(current);
+        PagesChanged?.Invoke();
         return true;
     }
 

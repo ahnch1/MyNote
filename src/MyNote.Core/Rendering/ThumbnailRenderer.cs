@@ -8,7 +8,10 @@ public static class ThumbnailRenderer
 {
     public const int WidthPx = 248;
 
-    public static byte[] RenderWebp(Page page, int widthPx = WidthPx, int quality = 80)
+    public static byte[] RenderWebp(Page page, int widthPx = WidthPx, int quality = 80) =>
+        Render(page, widthPx, SKEncodedImageFormat.Webp, quality);
+
+    public static byte[] Render(Page page, int widthPx, SKEncodedImageFormat format, int quality)
     {
         var scale = widthPx / Page.WidthMm;
         var heightPx = (int)MathF.Ceiling(Page.HeightMm * scale);
@@ -18,7 +21,7 @@ public static class ThumbnailRenderer
         canvas.Scale(scale);
         PageRenderer.DrawPage(canvas, page);
         using var image = surface.Snapshot();
-        using var data = image.Encode(SKEncodedImageFormat.Webp, quality);
+        using var data = image.Encode(format, quality);
         return data.ToArray();
     }
 }

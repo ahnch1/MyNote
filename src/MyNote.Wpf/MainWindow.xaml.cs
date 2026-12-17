@@ -36,6 +36,8 @@ public partial class MainWindow : Window
     private readonly NotebookSession _nb;
     private Workspace _ws;
     private string? _notice;
+    private DeletedNotebook? _deletedNote;
+    private readonly ThumbnailCache _thumbs = new();
     private readonly DispatcherTimer _autosave = new() { Interval = TimeSpan.FromSeconds(1.5) };
     private readonly DispatcherTimer _undoDeleteTimer = new() { Interval = TimeSpan.FromSeconds(6) };
 
@@ -256,7 +258,7 @@ public partial class MainWindow : Window
             var tool = eraser ? "지우개" : imageMode ? "이미지 편집" : t.CurrentInfo.Name;
             Status.Text = (_notice is null ? "" : _notice + "   |   ")
                           + $"{tool} · 획 {_session.Page.Strokes.Count}개 · 마지막 필압 {_session.LastPressure:0.00}"
-                          + "   |   1~6 분류, E 지우개, Ctrl+Z/Y, PageUp/PageDown 넘김";
+                          + "   |   1~6 분류, E 지우개, Ctrl+L 페이지 목록, Ctrl+Z/Y, PageUp/PageDown 넘김";
         }
         finally
         {
@@ -412,6 +414,7 @@ public partial class MainWindow : Window
         else if (!ctrl && e.Key == Key.E) _session.Tools.SelectEraser();
         else if (!ctrl && e.Key == Key.I) _session.Tools.SelectImageMode();
         else if (ctrl && e.Key == Key.V) PasteImage();
+        else if (ctrl && e.Key == Key.L) OnPageList(this, e);
         else if (e.Key is Key.Delete or Key.Back && _session.SelectedImage is not null) _session.DeleteSelectedImage();
         else if (!ctrl && e.Key is >= Key.D1 and <= Key.D6) // 분류: 펜, 연필, 붓, 펜촉, 스프레이, 형광펜
             _session.Tools.SelectBrush(_session.Tools.BrushFor(BrushCatalog.Categories[e.Key - Key.D1].Category));
@@ -485,7 +488,7 @@ public partial class MainWindow : Window
     private void RefreshPageBar()
     {
         Title = $"{_nb.Notebook.Title} — MyNote (WPF 테스트)";
-        PageLabel.Text = $"{_nb.CurrentIndex + 1} / {_nb.PageCount}";
+        PageLabel.Content = $"{_nb.CurrentIndex + 1} / {_nb.PageCount}";
         PrevButton.IsEnabled = !_nb.IsFirstPage;
         DeletePageButton.IsEnabled = _nb.CanDeletePage;
         if (!_nb.CanUndoDelete) UndoDeleteBar.Visibility = Visibility.Collapsed;
@@ -518,10 +521,23 @@ public partial class MainWindow : Window
         if (MessageBox.Show(this, $"{_nb.CurrentIndex + 1}쪽을 삭제할까요?\n삭제한 직후에는 되돌릴 수 있습니다.", "페이지 삭제",
                 MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
             return;
-        if (!_nb.DeleteCurrentPage()) return;
+        if (_nb.DeleteCurrentPage()) ShowUndoDeleteBar();
+    }
+
+    private void ShowUndoDeleteBar()
+    {
         UndoDeleteBar.Visibility = Visibility.Visible;
         _undoDeleteTimer.Stop();
         _undoDeleteTimer.Start();
+    }
+
+    /// <summary>페이지 목록 (기획서 4장 화면 3): 미리보기 격자에서 이동·순서 바꾸기·삭제.</summary>
+    private void OnPageList(object sender, RoutedEventArgs e)
+    {
+        if (_session.IsBusy) return;
+        var dlg = new PageListWindow(this, _nb, _thumbs, _dpiScale);
+        dlg.ShowDialog();
+        if (dlg.DeletedPage && _nb.CanUndoDelete) ShowUndoDeleteBar();
     }
 
     private void OnUndoDelete(object sender, RoutedEventArgs e)
@@ -592,11 +608,188 @@ public partial class MainWindow : Window
     private void OnShelf(object sender, RoutedEventArgs e)
     {
         if (!PackNow()) return; // 책장의 쪽수·커버가 최신이 되도록
-        var shelf = new ShelfWindow(this, _library.List(), _ws.SourcePath);
+        var shelf = new ShelfWindow(this, _library.List, () => _ws.SourcePath, DeleteNotebook, UndoDeleteNotebook);
         if (!shelf.ShowDialog()) return;
         if (shelf.CreateNew) OnNewNotebook(sender, e);
         else if (shelf.SelectedPath is { } path && !string.Equals(System.IO.Path.GetFullPath(path), _ws.SourcePath, StringComparison.OrdinalIgnoreCase))
             SwitchNotebook(() => _library.Open(path));
+    }
+
+    /// <summary>
+    /// 노트 삭제 (기획서 3.5 노트북 관리). 확인 후 휴지통으로 옮긴다. 지금 연 노트면 다른 노트(없으면 새 노트)를 먼저 연다.
+    /// </summary>
+    /// <returns>지운 노트 제목, 지우지 않았으면 null</returns>
+    private string? DeleteNotebook(NotebookEntry entry)
+    {
+        if (MessageBox.Show(this, $"'{entry.Title}' 노트({entry.PageCount}쪽)를 삭제할까요?\n휴지통에 30일 동안 보관되며, 바로 되돌릴 수 있습니다.",
+                "노트 삭제", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK)
+            return null;
+
+        var full = System.IO.Path.GetFullPath(entry.Path);
+        if (string.Equals(full, _ws.SourcePath, StringComparison.OrdinalIgnoreCase))
+        {
+            if (_session.IsBusy) return null;
+            var next = _library.List().FirstOrDefault(x => !string.Equals(System.IO.Path.GetFullPath(x.Path), full, StringComparison.OrdinalIgnoreCase));
+            SwitchNotebook(() => next is null ? _library.CreateNew("내 노트") : _library.Open(next.Path));
+            if (string.Equals(full, _ws.SourcePath, StringComparison.OrdinalIgnoreCase)) return null; // 다른 노트를 열지 못함
+        }
+
+        try
+        {
+            _deletedNote = _library.Delete(full);
+            return _deletedNote.Title;
+        }
+        catch (Exception ex)
+        {
+            ShowError("노트를 삭제하지 못했습니다.", ex);
+            return null;
+        }
+    }
+
+    private bool UndoDeleteNotebook()
+    {
+        if (_deletedNote is not { } d) return false;
+        try
+        {
+            _library.Restore(d);
+            _deletedNote = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            ShowError("노트를 되돌리지 못했습니다.", ex);
+            return false;
+        }
+    }
+
+    // ================= 내보내기·백업 (기획서 8장 6단계) =================
+
+    private void OnExportMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = ExportButton, Placement = PlacementMode.Top };
+        void Add(string header, Action action)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Add("PDF로 내보내기 (모든 페이지)…", ExportPdf);
+        Add("PNG로 내보내기 (이 페이지)…", ExportPng);
+        Add("PNG로 내보내기 (모든 페이지)…", ExportAllPng);
+        menu.Items.Add(new Separator());
+        Add("백업 만들기 (모든 노트)…", CreateBackup);
+        Add("백업에서 가져오기…", RestoreBackup);
+        menu.IsOpen = true;
+    }
+
+    private void ExportPdf()
+    {
+        if (_session.IsBusy) return;
+        var dlg = new SaveFileDialog { Title = "PDF로 내보내기", Filter = "PDF (*.pdf)|*.pdf", FileName = PageExporter.SafeFileName(_nb.Notebook.Title) };
+        if (dlg.ShowDialog(this) != true) return;
+        RunExport(() =>
+        {
+            WriteFile(dlg.FileName, s => PageExporter.WritePdf(_nb.Notebook.Pages, s, _nb.Notebook.Title));
+            return $"PDF로 내보냈습니다 ({_nb.PageCount}쪽): {dlg.FileName}";
+        });
+    }
+
+    private void ExportPng()
+    {
+        if (_session.IsBusy) return;
+        var dlg = new SaveFileDialog
+        {
+            Title = "PNG로 내보내기", Filter = "PNG (*.png)|*.png",
+            FileName = PageExporter.PngFileName(_nb.Notebook.Title, _nb.CurrentIndex + 1, _nb.PageCount),
+        };
+        if (dlg.ShowDialog(this) != true) return;
+        RunExport(() =>
+        {
+            File.WriteAllBytes(dlg.FileName, PageExporter.RenderPng(_nb.CurrentPage));
+            return $"PNG로 내보냈습니다 ({PageExporter.DefaultPngDpi} dpi): {dlg.FileName}";
+        });
+    }
+
+    private void ExportAllPng()
+    {
+        if (_session.IsBusy) return;
+        var dlg = new OpenFolderDialog { Title = "PNG를 저장할 폴더" };
+        if (dlg.ShowDialog(this) != true) return;
+        var pages = _nb.Notebook.Pages;
+        var names = pages.Select((_, i) => System.IO.Path.Combine(dlg.FolderName, PageExporter.PngFileName(_nb.Notebook.Title, i + 1, pages.Count))).ToList();
+        var existing = names.Count(File.Exists);
+        if (existing > 0 && MessageBox.Show(this, $"같은 이름의 파일 {existing}개를 덮어쓸까요?", "PNG로 내보내기",
+                MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+            return;
+        RunExport(() =>
+        {
+            for (var i = 0; i < pages.Count; i++) File.WriteAllBytes(names[i], PageExporter.RenderPng(pages[i]));
+            return $"PNG {pages.Count}장을 내보냈습니다: {dlg.FolderName}";
+        });
+    }
+
+    private void CreateBackup()
+    {
+        if (!PackNow()) return; // 지금 노트도 최신 상태로 담는다
+        var dlg = new SaveFileDialog { Title = "백업 만들기", Filter = "백업 (*.zip)|*.zip", FileName = _library.BackupFileName(DateTime.Now) };
+        if (dlg.ShowDialog(this) != true) return;
+        RunExport(() =>
+        {
+            var count = 0;
+            WriteFile(dlg.FileName, s => count = _library.CreateBackup(s));
+            return $"노트 {count}권을 백업했습니다: {dlg.FileName}";
+        });
+    }
+
+    private void RestoreBackup()
+    {
+        var dlg = new OpenFileDialog { Title = "백업에서 가져오기", Filter = "백업 (*.zip)|*.zip" };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            using var fs = File.OpenRead(dlg.FileName);
+            var (restored, skipped) = _library.RestoreBackup(fs);
+            MessageBox.Show(this, $"노트 {restored}권을 가져왔습니다." + (skipped > 0 ? $"\n읽을 수 없는 노트 {skipped}개는 건너뛰었습니다." : "")
+                + "\n이미 있던 노트는 그대로 두고, 같은 이름은 번호를 붙였습니다. 책장에서 열 수 있습니다.", "백업에서 가져오기");
+        }
+        catch (Exception ex)
+        {
+            ShowError("백업 파일을 읽을 수 없습니다.", ex);
+        }
+    }
+
+    private void RunExport(Func<string> work)
+    {
+        var old = Cursor;
+        Cursor = Cursors.Wait;
+        try
+        {
+            _notice = work();
+            RefreshUi();
+        }
+        catch (Exception ex)
+        {
+            ShowError("내보내지 못했습니다.", ex);
+        }
+        finally
+        {
+            Cursor = old;
+        }
+    }
+
+    /// <summary>임시 파일에 다 쓴 뒤 바꿔 넣어, 실패해도 반쯤 쓴 파일이 남지 않게 한다.</summary>
+    private static void WriteFile(string path, Action<Stream> write)
+    {
+        var tmp = path + ".tmp";
+        try
+        {
+            using (var fs = File.Create(tmp)) write(fs);
+            File.Move(tmp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tmp)) File.Delete(tmp);
+        }
     }
 
     private void OnCover(object sender, RoutedEventArgs e)

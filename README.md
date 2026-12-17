@@ -24,9 +24,9 @@ MyNote.slnx
 | `Core/Model` | `Page`(A4 mm), `Stroke`(펜촉 각도·스프레이 조절값 포함), `InkPoint`(x, y, 시간, 필압, 기울기), `LineStyle`, `Underlay`, `Cover` |
 | `Core/Brushes` | `BrushCatalog`(브러시 31종 특성), `NibShape`(펜촉 모양), `TextureStyle`·`SprayStyle`, `WidthModel` — 기획서 3.2 굵기 공식 |
 | `Core/Geometry` | `StrokeSampler`(보간·굵기·속도·뾰족한 끝), `LinePattern`(점선·대시), `HitTest`, `Rng`·`Noise`(재현 가능한 난수·잡음) |
-| `Core/Rendering` | `PageLayout`(mm ↔ px), `StrokePainter`(연속선·연필) + `NibPainter`·`TexturePainter`·`SprayPainter`, `PageRenderer`(비트맵 캐시, 형광펜은 글자 아래), `UnderlayRenderer`, `CoverRenderer` |
-| `Core/Editing` | `EditorSession`(한 페이지의 입력·지우개·실행 취소), `NotebookSession`(페이지 이동·추가·삭제), `ToolSettings`, `UndoStack` |
-| `Core/Storage` | `.dnote` 형식(`InkCodec`, `NotebookSerializer`, `DnotePackage`), `Workspace`(자동 저장·복구), `NotebookLibrary` |
+| `Core/Rendering` | `PageLayout`(mm ↔ px), `StrokePainter`(연속선·연필) + `NibPainter`·`TexturePainter`·`SprayPainter`, `PageRenderer`(비트맵 캐시, 형광펜은 글자 아래), `UnderlayRenderer`, `CoverRenderer`, `PageExporter`(PDF·PNG), `ThumbnailCache` |
+| `Core/Editing` | `EditorSession`(한 페이지의 입력·지우개·실행 취소), `NotebookSession`(페이지 이동·추가·삭제·순서 바꾸기), `ToolSettings`, `UndoStack` |
+| `Core/Storage` | `.dnote` 형식(`InkCodec`, `NotebookSerializer`, `DnotePackage`), `Workspace`(자동 저장·복구), `NotebookLibrary`(노트 목록·삭제·휴지통·백업) |
 
 새 기능은 가능한 한 `MyNote.Core`에 넣고, 각 플랫폼 프로젝트에는 입력과 화면 연결만 둔다.
 
@@ -75,6 +75,22 @@ dotnet build src/MyNote.Android -t:Run
 - 넣은 이미지는 방향을 바로잡고 긴 변 2480px 이하로 줄여 `assets/`에 WebP로 복사한다. 원본을 지워도 노트는 그대로다. 어느 페이지에서도 쓰지 않는 이미지는 묶을 때 지운다.
 - `.ink`는 획마다 원본 입력점과 조절값을 담은 이진 형식이다. 머리·점 길이를 함께 적어 다음 버전에서 값을 덧붙여도 읽을 수 있다.
 
+## 노트와 페이지 관리 (기획서 3.5, 8장 6단계)
+
+| 기능 | WPF | Android |
+|---|---|---|
+| 페이지 목록 | 아래쪽 **목록**, 쪽 번호 클릭, `Ctrl+L` | 아래쪽 **목록**, 쪽 번호 누르기, 노트 ▾ |
+| 페이지 삭제 | 아래쪽 **페이지 삭제**, 페이지 목록의 **삭제** | 같음 |
+| 노트 삭제 | 책장 카드의 **삭제** | 책장 카드의 **삭제**, 노트 ▾ → 이 노트 삭제 |
+| PDF·PNG | **내보내기 ▾**: PDF(모든 페이지), PNG(이 페이지·모든 페이지) | 노트 ▾: PDF(모든 페이지), PNG(이 페이지) |
+| 백업 | **내보내기 ▾** → 백업 만들기·백업에서 가져오기 | 노트 ▾ → 같음 |
+
+- **페이지 목록**: 미리보기 격자. 누르면 그 쪽으로 간다. ◀ ▶로 순서를 바꾸고, 보던 쪽은 그대로 보여 준다. 미리보기는 페이지가 바뀔 때만 다시 그린다.
+- **페이지 삭제**: 확인 후 삭제. 직후 6초 동안 아래쪽 막대의 **되돌리기**로 같은 자리에 되살린다 (그 페이지의 실행 취소 기록도 이어진다). 마지막 한 쪽은 지울 수 없다.
+- **노트 삭제**: 확인 후 작업 폴더의 `trash/`로 옮기고 30일 뒤 앱을 열 때 비운다. 책장에서 바로 **되돌리기**할 수 있다. 지금 연 노트를 지우면 가장 최근의 다른 노트(없으면 새 노트)를 먼저 연다.
+- **PDF**: A4(595×842pt), 획·속지는 벡터. **PNG**: 200dpi(1654×2339px), 이름은 `제목_03.png`.
+- **백업**: 모든 노트(.dnote)를 `MyNote_백업_yyyyMMdd_HHmm.zip` 하나로 묶는다. 가져올 때는 노트마다 검증해 보관 폴더에 넣고, 이미 있는 노트는 덮어쓰지 않고 번호를 붙인다. 읽을 수 없는 항목은 건너뛴다.
+
 ## 브러시 (기획서 3.1)
 
 | 분류 | 브러시 | 그리는 방식 |
@@ -116,5 +132,5 @@ dotnet build src/MyNote.Android -t:Run
 | 마우스 | 필기 (필압 0.5 고정) | 필기 (에뮬레이터용) |
 | 손가락 | 무시 | 무시 (손바닥이 먼저 닿아도 펜만 따라감, 추후 페이지 넘김) |
 
-WPF 단축키: `1`~`6` 분류(펜·연필·붓·펜촉·스프레이·형광펜), `E` 지우개, `I` 이미지 편집, `Ctrl+V` 이미지 붙여 넣기, `Delete` 이미지 삭제, `Ctrl+Z`/`Ctrl+Y` 실행 취소/다시 실행, `PageUp`/`PageDown`(또는 ←/→) 페이지 넘김.
+WPF 단축키: `1`~`6` 분류(펜·연필·붓·펜촉·스프레이·형광펜), `E` 지우개, `I` 이미지 편집, `Ctrl+V` 이미지 붙여 넣기, `Ctrl+L` 페이지 목록, `Delete` 이미지 삭제, `Ctrl+Z`/`Ctrl+Y` 실행 취소/다시 실행, `PageUp`/`PageDown`(또는 ←/→) 페이지 넘김.
 Android: 손가락 한 개로 좌우로 밀어 넘김. 펜이 닿아 있거나 가까이 있는 동안과 뗀 직후 0.5초는 무시한다.

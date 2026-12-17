@@ -97,7 +97,7 @@
             <TextBlock x:Name="Status" />
         </StatusBar>
 
-        <!-- 아래쪽 막대: 노트 파일 │ ‹ 3 / 12 › ＋ │ 날짜, 페이지 삭제 (기획서 4장) -->
+        <!-- 아래쪽 막대: 노트 파일·내보내기 │ ‹ 3 / 12 › ＋ 목록 │ 표지, 속지, 날짜, 페이지 삭제 (기획서 4장) -->
         <Border DockPanel.Dock="Bottom" Background="#F3F1EC" BorderBrush="#DDD6CA" BorderThickness="0,1,0,0" Padding="6,4">
             <Grid>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
@@ -105,12 +105,15 @@
                     <Button Content="새 노트" Click="OnNewNotebook" />
                     <Button Content="열기" Click="OnOpenNotebook" />
                     <Button Content="다른 이름으로 저장" Click="OnSaveAs" />
+                    <Button x:Name="ExportButton" Content="내보내기 ▾" Click="OnExportMenu" ToolTip="PDF·PNG 내보내기, 백업" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button x:Name="PrevButton" Content="‹" FontSize="16" Width="36" ToolTip="이전 페이지 (PageUp, ←)" Click="OnPrevPage" />
-                    <TextBlock x:Name="PageLabel" Width="80" TextAlignment="Center" VerticalAlignment="Center" FontSize="14" />
+                    <Button x:Name="PageLabel" Width="86" FontSize="14" Background="Transparent" BorderThickness="0"
+                            ToolTip="페이지 목록 (Ctrl+L)" Click="OnPageList" />
                     <Button x:Name="NextButton" Content="›" FontSize="16" Width="36" ToolTip="다음 페이지 (PageDown, →)" Click="OnNextPage" />
                     <Button Content="＋" FontSize="14" Width="36" ToolTip="현재 페이지 뒤에 추가" Click="OnAddPage" />
+                    <Button Content="목록" ToolTip="페이지 목록: 미리보기, 순서 바꾸기, 삭제 (Ctrl+L)" Click="OnPageList" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Content="표지" Click="OnCover" ToolTip="노트 제목과 표지 꾸미기" />

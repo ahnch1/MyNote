@@ -19,7 +19,7 @@ public partial class MainActivity
 
     // ================= 책장 =================
 
-    /// <summary>책장 (기획서 4장 화면 1): 노트북 커버를 격자로 나열. 누르면 연다.</summary>
+    /// <summary>책장 (기획서 4장 화면 1): 노트북 커버를 격자로 나열. 누르면 열고, 카드의 삭제로 휴지통에 옮긴다.</summary>
     private void ShowShelf()
     {
         PackNow(); // 쪽수·커버가 최신이 되도록
@@ -48,17 +48,26 @@ public partial class MainActivity
                 dialog?.Dismiss();
                 if (!current) SwitchNotebook(() => _library.Open(entry.Path));
             };
+            var delete = new TextView(this) { Text = "삭제", TextSize = 13f, Gravity = GravityFlags.Center };
+            delete.SetTextColor(Muted);
+            delete.SetPadding(Dp(10), Dp(4), Dp(10), Dp(4));
+            delete.Background = Rounded(ButtonColor, Dp(6));
+            delete.Click += (_, _) => ConfirmDeleteNotebook(entry, () => { dialog?.Dismiss(); ShowShelf(); });
+            card.AddView(delete, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+                { Gravity = GravityFlags.End, TopMargin = Dp(4) });
             grid.AddView(card);
         }
 
         var scroll = new ScrollView(this);
         scroll.AddView(grid);
-        dialog = new AlertDialog.Builder(this)
+        var builder = new AlertDialog.Builder(this)
             .SetTitle($"책장 · 노트 {entries.Count}권")!
             .SetView(scroll)!
             .SetPositiveButton("＋ 새 노트", (_, _) => AskNewNotebook())!
-            .SetNegativeButton("닫기", (_, _) => { })!
-            .Show();
+            .SetNegativeButton("닫기", (_, _) => { })!;
+        if (_deletedNote is { } d)
+            builder.SetNeutralButton($"'{d.Title}' 삭제 되돌리기", (_, _) => { if (UndoDeleteNotebook()) ShowShelf(); });
+        dialog = builder.Show();
     }
 
     // ================= 속지 =================

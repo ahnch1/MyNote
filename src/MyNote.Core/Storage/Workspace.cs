@@ -43,7 +43,7 @@ public sealed class Workspace
     public static OpenResult OpenOrRecover(string dnotePath, string workRoot, string? newTitle = null)
     {
         var full = Path.GetFullPath(dnotePath);
-        var dir = Path.Combine(workRoot, "nb_" + Hash(full));
+        var dir = WorkDirFor(full, workRoot);
         var ws = new Workspace(full, dir);
 
         // 1) 지난번에 묶지 못한 작업분이 있으면 복구
@@ -228,6 +228,10 @@ public sealed class Workspace
     private void WriteSession() => AtomicFile.WriteAllBytes(Path.Combine(WorkDir, SessionFileName),
         JsonSerializer.SerializeToUtf8Bytes(new WorkSessionDto { SourcePath = SourcePath, Dirty = _dirty, UpdatedAt = DateTimeOffset.Now },
             DnoteJsonContext.Pretty.WorkSessionDto));
+
+    /// <summary>.dnote 파일 하나의 작업 폴더 (경로로 정해진다).</summary>
+    public static string WorkDirFor(string dnotePath, string workRoot) =>
+        Path.Combine(workRoot, "nb_" + Hash(Path.GetFullPath(dnotePath)));
 
     private static string Hash(string path) =>
         Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant())))[..12].ToLowerInvariant();
