@@ -35,6 +35,7 @@ internal sealed class UnderlayDto
     public string? PaperColor { get; set; }
     public float? PictureRatio { get; set; }
     public float? CellMm { get; set; }
+    public string? Texture { get; set; }
 }
 
 /// <summary>페이지 위 이미지. asset은 assets/ 안의 파일 이름, 좌표는 mm, 회전은 도, z는 쌓이는 순서.</summary>

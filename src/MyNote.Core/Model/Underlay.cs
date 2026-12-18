@@ -26,6 +26,7 @@ public enum UnderlayType
 /// <summary>
 /// 속지 설정 (기획서 6.2, doc/notebook_underlay_samples). 이미지가 아니라 설정값으로 벡터를 그린다.
 /// LineGapMm은 종류에 따라 줄 간격 또는 모눈 간격이다 (<see cref="GapRange"/>).
+/// 종이는 <see cref="PaperColor"/> 색에 <see cref="Texture"/> 재질의 질감을 입힌 것이다 (기획서 6.3).
 /// </summary>
 public sealed record Underlay(
     UnderlayType Type = UnderlayType.Lined,
@@ -33,7 +34,8 @@ public sealed record Underlay(
     uint LineColor = 0xFFCCCFDB,
     uint PaperColor = 0xFFF9F8F4,
     float PictureRatio = 0.56f,
-    float CellMm = 17.5f)
+    float CellMm = 17.5f,
+    PaperTexture Texture = PaperTexture.None)
 {
     public const uint DefaultLineColor = 0xFFCCCFDB;
     public const uint DefaultPaperColor = 0xFFF9F8F4;
@@ -62,12 +64,25 @@ public sealed record Underlay(
         ("회색", ManuscriptGray),
     ];
 
+    /// <summary>종이색. 앞쪽은 기본 색, 이어서 재질 기본 색, 뒤쪽은 연한 색지.</summary>
     public static readonly IReadOnlyList<(string Name, uint Color)> PaperColors =
     [
         ("미색", DefaultPaperColor),
         ("흰색", 0xFFFFFFFF),
         ("크림", 0xFFFBF3E2),
         ("연회색", 0xFFF0EFEC),
+        ("한지", 0xFFF6F2E9),
+        ("아이보리", 0xFFFAF6ED),
+        ("오프 화이트", 0xFFF4F1EA),
+        ("웜 그레이", 0xFFEAE6DF),
+        ("닥종이", 0xFFDCD6D5),
+        ("크라프트", 0xFFD8C3A5),
+        ("연하늘", 0xFFE8F0F6),
+        ("연분홍", 0xFFF8EAEA),
+        ("연두", 0xFFEDF3E4),
+        ("연보라", 0xFFEEEAF4),
+        ("레몬", 0xFFFAF5DC),
+        ("연먹색", 0xFFDCDCDA),
     ];
 
     /// <summary>고르기 화면 순서 (doc/notebook_underlay_samples 번호 순, 샘플에 없는 대학노트는 키워드 노트 뒤).</summary>
@@ -108,8 +123,11 @@ public sealed record Underlay(
 
     public static bool HasLineColor(UnderlayType t) => t != UnderlayType.Blank;
 
-    /// <summary>종류를 바꿀 때 쓰는 그 종류의 기본값. 종이색은 유지한다.</summary>
-    public Underlay WithType(UnderlayType type) => Defaults(type) with { PaperColor = PaperColor };
+    /// <summary>종류를 바꿀 때 쓰는 그 종류의 기본값. 종이색과 재질은 유지한다.</summary>
+    public Underlay WithType(UnderlayType type) => Defaults(type) with { PaperColor = PaperColor, Texture = Texture };
+
+    /// <summary>재질을 바꾼다. 재질의 기본 색이 함께 적용된다.</summary>
+    public Underlay WithTexture(PaperTexture texture) => this with { Texture = texture, PaperColor = PaperTextures.DefaultColor(texture) };
 
     public static Underlay Defaults(UnderlayType type) => new(
         type,

@@ -163,6 +163,16 @@ internal sealed class UnderlayWindow
             _right.Children.Add(Ui.Swatches(Underlay.LineColors.Select(x => x.Color), _u.LineColor, c => Set(_u with { LineColor = c })));
         }
 
+        _right.Children.Add(Ui.Title("재질"));
+        var textures = new WrapPanel();
+        foreach (var (texture, name, color) in PaperTextures.All)
+        {
+            var t = texture;
+            var thumb = Ui.Png(PaperRenderer.RenderSwatchPng(t, _u.Texture == t ? _u.PaperColor : color, 24f, 110));
+            textures.Children.Add(Ui.Choice(thumb, name, _u.Texture == t, 55, () => Set(_u.Texture == t ? _u : _u.WithTexture(t))));
+        }
+        _right.Children.Add(textures);
+
         _right.Children.Add(Ui.Title("종이색"));
         _right.Children.Add(Ui.Swatches(Underlay.PaperColors.Select(x => x.Color), _u.PaperColor, c => Set(_u with { PaperColor = c })));
 

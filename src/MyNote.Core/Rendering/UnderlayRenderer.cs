@@ -22,14 +22,13 @@ public static class UnderlayRenderer
 
     public static void DrawPaper(SKCanvas canvas, Underlay u)
     {
-        using var paper = new SKPaint { Color = new SKColor(u.PaperColor), Style = SKPaintStyle.Fill };
-        canvas.DrawRect(0, 0, W, H, paper);
+        PaperRenderer.Draw(canvas, u.Texture, u.PaperColor, new SKRect(0, 0, W, H));
     }
 
     public static void Draw(SKCanvas canvas, Underlay u, DateOnly date)
     {
         u = u.Clamped();
-        var d = new Pen(canvas, new SKColor(u.LineColor));
+        var d = new Pen(canvas, Printed(u.LineColor, u.PaperColor));
         switch (u.Type)
         {
             case UnderlayType.BlankDate: BlankDate(d); break;
@@ -399,6 +398,13 @@ public static class UnderlayRenderer
         for (var i = 1; i < cols; i++) d.Line(left + i * cellW, top, left + i * cellW, top + h, d.Frame, 0.2f);
         for (var r = 1; r < rows; r++) d.Line(left, top + r * cellH, left + w, top + r * cellH, d.Frame, 0.2f);
         d.Rect(left, top, left + w, top + h, d.Frame, 0.25f);
+    }
+
+    /// <summary>종이에 인쇄한 선처럼 선 색에 종이색을 곱한다. 흰 종이에선 그대로, 크라프트처럼 어두운 종이에선 선도 어두워져 보인다.</summary>
+    private static SKColor Printed(uint line, uint paper)
+    {
+        SKColor l = new(line), p = new(paper);
+        return new((byte)(l.Red * p.Red / 255), (byte)(l.Green * p.Green / 255), (byte)(l.Blue * p.Blue / 255), 255);
     }
 
     private static SKColor Mix(SKColor a, SKColor b, float t) => new(

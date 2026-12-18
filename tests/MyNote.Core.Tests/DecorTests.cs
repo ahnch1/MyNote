@@ -140,6 +140,64 @@ public sealed class DecorTests : IDisposable
         Assert.Equal(nb.DefaultUnderlay, back.DefaultUnderlay);
     }
 
+    // ---------------- 속지 재질 ----------------
+
+    [Fact]
+    public void Paper_textures_are_deterministic_differ_and_keep_texture_on_any_color()
+    {
+        string R(PaperTexture t, uint color) => Convert.ToBase64String(PaperRenderer.RenderSwatchPng(t, color, 30f, 160));
+        Assert.Equal(Enum.GetValues<PaperTexture>().Length, PaperTextures.All.Count); // 고르기 목록에 빠진 재질이 없음
+
+        var all = PaperTextures.All.Select(x => R(x.Texture, 0xFFF4F1EA)).ToList();
+        Assert.Equal(all.Count, all.Distinct().Count());
+        Assert.Equal(R(PaperTexture.Hanji, 0xFFF4F1EA), R(PaperTexture.Hanji, 0xFFF4F1EA));
+
+        // 질감이 있는 재질은 단색이 아니다 (색을 바꿔도)
+        foreach (var color in new uint[] { 0xFFF4F1EA, 0xFFE8F0F6, 0xFFD8C3A5 })
+            foreach (var (t, _, _) in PaperTextures.All.Where(x => x.Texture != PaperTexture.None))
+            {
+                using var bmp = Decode(PaperRenderer.RenderSwatchPng(t, color, 30f, 160));
+                var distinct = new HashSet<SKColor>();
+                for (var y = 10; y < 150; y += 3)
+                    for (var x = 10; x < 150; x += 3)
+                        distinct.Add(bmp.GetPixel(x, y));
+                Assert.True(distinct.Count > 8, $"{t} on {color:X8}: {distinct.Count}");
+            }
+    }
+
+    [Fact]
+    public void Picking_a_texture_sets_its_color_and_changing_type_keeps_it()
+    {
+        var u = Underlay.Defaults(UnderlayType.Lined).WithTexture(PaperTexture.Kraft);
+        Assert.Equal(PaperTexture.Kraft, u.Texture);
+        Assert.Equal(PaperTextures.DefaultColor(PaperTexture.Kraft), u.PaperColor);
+
+        var recolored = u with { PaperColor = 0xFFE8F0F6 };
+        var grid = recolored.WithType(UnderlayType.Grid);
+        Assert.Equal(PaperTexture.Kraft, grid.Texture);
+        Assert.Equal(0xFFE8F0F6, grid.PaperColor);
+    }
+
+    [Fact]
+    public void Paper_texture_survives_save_and_unknown_texture_opens_as_plain()
+    {
+        var (ws, nb, _) = Workspace.OpenOrRecover(NotePath("t"), Work);
+        nb.Pages[0].Underlay = Underlay.Defaults(UnderlayType.Checklist).WithTexture(PaperTexture.Linen) with { PaperColor = 0xFFEEEAF4 };
+        nb.DefaultUnderlay = Underlay.Defaults(UnderlayType.Blank).WithTexture(PaperTexture.Dak);
+        ws.Pack(nb);
+        var back = DnotePackage.Read(NotePath("t"));
+        Assert.Equal(nb.Pages[0].Underlay, back.Pages[0].Underlay);
+        Assert.Equal(nb.DefaultUnderlay, back.DefaultUnderlay);
+
+        var dir = Path.Combine(_root, "future");
+        Directory.CreateDirectory(Path.Combine(dir, "pages"));
+        File.WriteAllText(Path.Combine(dir, "manifest.json"),
+            """{ "formatVersion": 1, "id": "nb_2", "title": "다음 버전", "createdAt": "2026-12-01T00:00:00+09:00", "defaultUnderlay": "lined", "pageOrder": ["p_1"] }""");
+        File.WriteAllText(Path.Combine(dir, "pages", "p_1.json"),
+            """{ "id": "p_1", "date": "2026-12-01", "underlay": { "type": "lined", "lineGapMm": 10, "texture": "papyrus" }, "images": [], "inkFile": "p_1.ink" }""");
+        Assert.Equal(PaperTexture.None, NotebookSerializer.Read(new DirectoryEntrySource(dir)).Pages[0].Underlay.Texture);
+    }
+
     [Fact]
     public void Files_from_stage_two_open_with_type_defaults()
     {

@@ -120,6 +120,16 @@ public partial class MainActivity
                 var colors = u.Type == UnderlayType.Manuscript ? Underlay.ManuscriptColors : Underlay.LineColors;
                 options.AddView(SwatchRow(colors.Select(x => x.Color), u.LineColor, c => Set(u with { LineColor = c })));
             }
+            options.AddView(Label("재질"));
+            var textures = new GridLayout(this) { ColumnCount = 6 };
+            foreach (var (texture, name, color) in PaperTextures.All)
+            {
+                var t = texture;
+                var png = PaperRenderer.RenderSwatchPng(t, u.Texture == t ? u.PaperColor : color, 24f, Dp(56));
+                textures.AddView(Tile(png, name, u.Texture == t, Dp(56), () => Set(u.Texture == t ? u : u.WithTexture(t))));
+            }
+            options.AddView(textures);
+
             options.AddView(Label("종이색"));
             options.AddView(SwatchRow(Underlay.PaperColors.Select(x => x.Color), u.PaperColor, c => Set(u with { PaperColor = c })));
 

@@ -193,6 +193,7 @@ public static class NotebookSerializer
         PaperColor = ColorHex(u.PaperColor),
         PictureRatio = u.Type == UnderlayType.PictureDiary ? u.PictureRatio : null,
         CellMm = u.Type == UnderlayType.PictureDiary ? u.CellMm : null,
+        Texture = u.Texture == PaperTexture.None ? null : TextureId(u.Texture),
     };
 
     private static Underlay FromDto(UnderlayDto d)
@@ -204,8 +205,27 @@ public static class NotebookSerializer
             ParseColor(d.LineColor) ?? def.LineColor,
             ParseColor(d.PaperColor) ?? def.PaperColor,
             d.PictureRatio ?? def.PictureRatio,
-            d.CellMm ?? def.CellMm).Clamped();
+            d.CellMm ?? def.CellMm,
+            ParseTexture(d.Texture)).Clamped();
     }
+
+    private static readonly (PaperTexture Texture, string Id)[] TextureIds =
+    [
+        (PaperTexture.Hanji, "hanji"),
+        (PaperTexture.Dak, "dak"),
+        (PaperTexture.Drawing, "drawing"),
+        (PaperTexture.Cream, "cream"),
+        (PaperTexture.Kraft, "kraft"),
+        (PaperTexture.Watercolor, "watercolor"),
+        (PaperTexture.Recycled, "recycled"),
+        (PaperTexture.Linen, "linen"),
+    ];
+
+    private static string TextureId(PaperTexture t) => TextureIds.First(x => x.Texture == t).Id;
+
+    /// <summary>없거나 모르는 이름이면 단색 (이전 파일·다음 버전 파일도 열린다).</summary>
+    private static PaperTexture ParseTexture(string? id) =>
+        Array.Find(TextureIds, x => x.Id == id) is { Id: not null } t ? t.Texture : PaperTexture.None;
 
     private static ImageAsset? TryLoadAsset(string name, byte[] data)
     {
