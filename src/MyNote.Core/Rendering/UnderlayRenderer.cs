@@ -37,13 +37,13 @@ public static class UnderlayRenderer
             case UnderlayType.KeywordLeft: Keyword(d, u.LineGapMm, keywordLeft: true); break;
             case UnderlayType.KeywordRight: Keyword(d, u.LineGapMm, keywordLeft: false); break;
             case UnderlayType.College: College(d, u.LineGapMm); break;
-            case UnderlayType.Monthly: Monthly(d, date); break;
+            case UnderlayType.Monthly: Monthly(d); break;
             case UnderlayType.Daily: Daily(d); break;
             case UnderlayType.Weekly: Weekly(d); break;
             case UnderlayType.Checklist: Checklist(d, u.LineGapMm); break;
             case UnderlayType.Grid: Grid(d, u.LineGapMm); break;
             case UnderlayType.Grid10: Grid10(d); break;
-            case UnderlayType.PictureDiary: PictureDiary(d, u, date); break;
+            case UnderlayType.PictureDiary: PictureDiary(d, u); break;
             case UnderlayType.Dictation: Dictation(d); break;
             case UnderlayType.Manuscript: Manuscript(d); break;
             case UnderlayType.Envelope: Envelope(d); break;
@@ -64,29 +64,29 @@ public static class UnderlayRenderer
 
     private static void Lined(Pen d, float gap)
     {
-        const float left = 18f, right = 192.4f;
-        d.Line(left, 23.7f, right, 23.7f, Rule, 0.3f);
-        for (var y = 40f; y <= 278f; y += gap) d.Line(left, y, right, y, d.Light, 0.2f);
+        const float left = 16.8f, right = 193.2f;
+        d.Line(left, 22.4f, right, 22.4f, Rule, 0.3f);
+        for (var y = 42.4f; y <= 281f; y += gap) d.Line(left, y, right, y, d.Light, 0.2f);
     }
 
     private static void Keyword(Pen d, float gap, bool keywordLeft)
     {
-        const float left = 16.3f, right = 194f;
-        var divider = keywordLeft ? 65f : W - 65f;
+        const float left = 15.2f, right = 194.7f, rule = 28f;
+        var divider = keywordLeft ? 64.4f : W - 64.3f;
         if (keywordLeft)
         {
-            d.Text("KEYWORD", 18f, 21.5f, 2.7f, bold: true, Label);
-            d.Text("NOTES", 68f, 21.5f, 2.7f, bold: true, Label);
+            d.Text("KEYWORD", 17f, 22.3f, 3.8f, bold: true, Label);
+            d.Text("NOTES", divider + 3.4f, 22.3f, 3.8f, bold: true, Label);
         }
         else
         {
-            d.Text("NOTES", 18f, 21.5f, 2.7f, bold: true, Label);
-            d.Text("KEYWORD", divider + 3f, 21.5f, 2.7f, bold: true, Label);
+            d.Text("NOTES", 17f, 22.3f, 3.8f, bold: true, Label);
+            d.Text("KEYWORD", divider + 3.4f, 22.3f, 3.8f, bold: true, Label);
         }
-        d.Line(left, 27f, right, 27f, Rule, 0.3f);
-        var y = 36.6f;
-        for (; y <= 275f; y += gap) d.Line(left, y, right, y, d.Light, 0.2f);
-        d.Line(divider, 17f, divider, y - gap + 6f, d.Frame, 0.25f);
+        d.Line(left, rule, right, rule, Rule, 0.3f);
+        var last = rule;
+        for (var y = rule + gap; y <= 282f; y += gap) d.Line(left, last = y, right, y, d.Light, 0.2f);
+        d.Line(divider, 17f, divider, last, Rule, 0.25f);
     }
 
     /// <summary>대학노트 (샘플에 없음): 위쪽 No.·Date 칸, 굵은 머리선, 좁은 가로줄, 왼쪽 세로 여백선.</summary>
@@ -109,58 +109,69 @@ public static class UnderlayRenderer
 
     private static void Heading(Pen d, string title, string right)
     {
-        d.Text(title, 14.6f, 20f, 6f, bold: true, Ink);
-        d.Text(right, 191f, 19.6f, 2.6f, bold: false, Label, SKTextAlign.Right);
-        d.Line(14.6f, 25.4f, 195.8f, 25.4f, Rule, 0.35f);
+        d.Text(title, 13.6f, 23.4f, 7f, bold: true, Ink);
+        d.Text(right, 196.4f, 22f, 3.3f, bold: false, Label, SKTextAlign.Right);
+        d.Line(13.6f, 27f, 196.4f, 27f, Rule, 0.35f);
     }
 
-    private static void Monthly(Pen d, DateOnly date)
+    private static void Monthly(Pen d)
     {
-        const float left = 14.6f, right = 195.8f, top = 34.2f, bottom = 230.3f;
-        d.Text("MONTHLY", left, 22.7f, 6.4f, bold: true, Ink);
-        d.Text($"{date.Year} .", 155f, 22.6f, 4f, bold: false, Label);
-        d.Line(169f, 23.2f, 181f, 23.2f, Label, 0.2f);
+        const float left = 13.7f, right = 196.6f, top = 34f, bottom = 230f;
+        d.Text("MONTHLY", left, 23.1f, 7f, bold: true, Ink);
+        d.Text("20", 155.8f, 22.8f, 4f, bold: false, Label);
+        d.Line(160.4f, 23.4f, 169.5f, 23.4f, Label, 0.2f);
+        d.Text(".", 171.6f, 22.8f, 4f, bold: false, Label);
+        d.Line(174f, 23.4f, 187.8f, 23.4f, Label, 0.2f);
 
         string[] days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
         var colW = (right - left) / 7f;
         for (var i = 0; i < 7; i++)
-            d.Text(days[i], left + colW * (i + 0.5f), 30.6f, 2.8f, bold: true, i == 0 ? Sunday : i == 6 ? Saturday : Label, SKTextAlign.Center);
+            d.Text(days[i], left + colW * (i + 0.5f), 31.1f, 3.6f, bold: true, i == 0 ? Sunday : i == 6 ? Saturday : Label, SKTextAlign.Center);
 
         var rowH = (bottom - top) / 5f;
         d.Rect(left, top, right, bottom, d.Frame, 0.25f);
         for (var i = 1; i < 7; i++) d.Line(left + colW * i, top, left + colW * i, bottom, d.Frame, 0.2f);
         for (var r = 1; r < 5; r++) d.Line(left, top + rowH * r, right, top + rowH * r, d.Frame, 0.2f);
 
-        d.Text("MEMO", left, 239f, 2.8f, bold: true, Label);
-        for (var i = 0; i < 5; i++) d.Line(left, 245f + i * 8.8f, right, 245f + i * 8.8f, d.Light, 0.2f);
+        d.Text("MEMO", left, 239.7f, 3.6f, bold: true, Label);
+        for (var i = 0; i < 5; i++) d.Line(left, 244.5f + i * 8.86f, right, 244.5f + i * 8.86f, d.Light, 0.2f);
     }
 
+    /// <summary>일간: 왼쪽 오전(06~12시)·오른쪽 오후(13~24시) 시간표, 아래에 할 일과 메모.</summary>
     private static void Daily(Pen d)
     {
         Heading(d, "DAILY PLANNER", "DATE :  ____ / ____ / ____");
 
-        // 시간표 06:00~24:00
-        d.Text("TIME TABLE", 14.6f, 32.8f, 3f, bold: true, Label);
-        for (var i = 0; i <= 18; i++)
+        const float lx = 13.7f, lEnd = 100.5f, rx = 109.5f, rEnd = 196.3f, first = 39.6f, close = 199.4f;
+        TimeColumn(d, "TIME TABLE (AM)", lx, 26.2f, lEnd, 6, 7, first, close);
+        TimeColumn(d, "TIME TABLE (PM)", rx, 122.2f, rEnd, 13, 12, first, close);
+
+        const float pitch = 9.75f;
+        d.Text("TO-DO LIST", lx, 213.2f, 3.6f, bold: true, Label);
+        for (var i = 0; i < 7; i++)
         {
-            var y = 37.3f + i * 12.5f;
-            d.Text($"{6 + i:00}:00", 14.6f, y + 1.4f, 2.5f, bold: false, Label);
-            d.Line(27f, y, 98.2f, y, d.Frame, 0.2f);
-            if (i < 18) d.Dashed(27f, y + 6.25f, 98.2f, y + 6.25f, d.Light, 0.15f);
+            var top = 218.6f + i * pitch;
+            d.Rect(lx, top, lx + 3.9f, top + 3.9f, d.Frame, 0.25f);
+            d.Line(20.1f, top + 4.2f, lEnd, top + 4.2f, d.Light, 0.2f);
         }
 
-        const float rx = 106.7f, right = 195.8f;
-        d.Text("TO-DO LIST", rx, 32.8f, 3f, bold: true, Label);
-        for (var i = 0; i < 10; i++)
-        {
-            var top = 38.3f + i * 9.5f;
-            d.Rect(rx, top, rx + 3.7f, top + 3.7f, d.Frame, 0.25f);
-            d.Line(113.5f, top + 4f, right, top + 4f, d.Light, 0.2f);
-        }
+        d.Text("NOTES", rx, 213.2f, 3.6f, bold: true, Label);
+        for (var i = 0; i < 7; i++) d.Line(rx, 223.7f + i * pitch, rEnd, 223.7f + i * pitch, d.Light, 0.2f);
+    }
 
-        d.Text("NOTES & REVIEW", rx, 145.6f, 3f, bold: true, Label);
-        d.Line(rx, 148.7f, right, 148.7f, Rule, 0.3f);
-        for (var y = 157.8f; y <= 281f; y += 9.5f) d.Line(rx, y, right, y, d.Light, 0.2f);
+    /// <summary>시간표 한 단: 정시마다 실선과 시각, 30분 점선, 맨 아래 닫는 선.</summary>
+    private static void TimeColumn(Pen d, string label, float x, float lineX, float right, int firstHour, int hours, float first, float close)
+    {
+        d.Text(label, x, 36f, 3.6f, bold: true, Label);
+        var pitch = (close - first) / hours;
+        for (var i = 0; i < hours; i++)
+        {
+            var y = first + i * pitch;
+            d.Text($"{firstHour + i:00}:00", x, y + 2.2f, 3.2f, bold: false, Label);
+            d.Line(lineX, y, right, y, d.Frame, 0.2f);
+            d.Dashed(lineX, y + pitch / 2f, right, y + pitch / 2f, d.Light, 0.15f);
+        }
+        d.Line(x, close, right, close, d.Frame, 0.25f);
     }
 
     private static void Weekly(Pen d)
@@ -168,20 +179,20 @@ public static class UnderlayRenderer
         Heading(d, "WEEKLY PLANNER", "WEEK :  ____ / ____  ~  ____ / ____");
         (string Name, SKColor Color)[] boxes =
         [
-            ("MON", Label), ("TUE", Label), ("WED", Label), ("THU", Label),
-            ("FRI", Label), ("SAT", Saturday), ("SUN", Sunday), ("WEEKLY MEMO", Label),
+            ("MON", Ink), ("TUE", Ink), ("WED", Ink), ("THU", Ink),
+            ("FRI", Ink), ("SAT", Saturday), ("SUN", Sunday), ("WEEKLY MEMO", Ink),
         ];
-        float[] xs = [14.6f, 107.7f];
-        const float boxW = 88f, boxH = 58.6f, pitch = 63.1f, head = 7.8f;
+        float[] xs = [13.6f, 107.6f];
+        const float boxW = 88.8f, boxH = 58.8f, pitch = 63.4f, head = 8.6f, rowGap = 10f;
         for (var i = 0; i < boxes.Length; i++)
         {
             var x = xs[i % 2];
-            var top = 30.8f + (i / 2) * pitch;
+            var top = 32.4f + (i / 2) * pitch;
             d.Rect(x, top, x + boxW, top + boxH, d.Frame, 0.25f);
             d.Line(x, top + head, x + boxW, top + head, d.Frame, 0.2f);
-            d.Text(boxes[i].Name, x + 2.4f, top + 5.4f, 2.8f, bold: true, boxes[i].Color);
-            for (var y = top + head + 8.5f; y < top + boxH - 2f; y += 8.5f)
-                d.Line(x + 2.4f, y, x + boxW - 2.4f, y, d.Light, 0.15f);
+            d.Text(boxes[i].Name, x + 2.6f, top + 6.4f, 3.8f, bold: true, boxes[i].Color);
+            for (var y = top + head + rowGap; y < top + boxH - 5f; y += rowGap)
+                d.Line(x + 2.6f, y, x + boxW - 2.6f, y, d.Light, 0.15f);
         }
     }
 
@@ -189,14 +200,15 @@ public static class UnderlayRenderer
 
     private static void Checklist(Pen d, float gap)
     {
-        const float left = 18f, right = 192.4f;
-        d.Text("CHECKLIST", left, 20.6f, 5f, bold: true, Ink);
-        d.Line(left, 26.4f, right, 26.4f, Rule, 0.35f);
-        var box = MathF.Min(4.4f, gap * 0.42f);
-        for (var top = 33.2f; top + box + 0.7f <= 281f; top += gap)
+        const float left = 16.8f, right = 193.2f, rule = 27.9f;
+        d.Text("CHECKLIST", left, 24.4f, 6.5f, bold: true, Ink);
+        d.Line(left, rule, right, rule, Rule, 0.35f);
+        var box = MathF.Min(5.2f, gap * 0.42f);
+        var under = MathF.Min(4.2f, gap * 0.17f); // 상자 아래에서 밑줄까지
+        for (var top = rule + 15.7f; top + box + under <= 281f; top += gap)
         {
-            d.RoundRect(left, top, left + box, top + box, 0.6f, d.Frame, 0.25f);
-            d.Line(left + box + 3.5f, top + box + 0.7f, right, top + box + 0.7f, d.Light, 0.2f);
+            d.RoundRect(left, top, left + box, top + box, 0.7f, d.Frame, 0.25f);
+            d.Line(left + box + 3.3f, top + box + under, right, top + box + under, d.Light, 0.2f);
         }
     }
 
@@ -236,14 +248,14 @@ public static class UnderlayRenderer
 
     // ---------------- 12~14 ----------------
 
-    /// <summary>그림일기: 날짜·날씨칸, 그림 영역, 제목칸, 글 칸(가운데 점선 안내).</summary>
-    private static void PictureDiary(Pen d, Underlay u, DateOnly date)
+    /// <summary>그림일기: 날짜(연도는 손으로)·날씨칸, 그림 영역, 제목칸, 글 칸(가운데 점선 안내).</summary>
+    private static void PictureDiary(Pen d, Underlay u)
     {
-        const float left = 16.3f, right = 193.7f, headTop = 15.2f, headBottom = 28.8f, bottom = 275f, gap = 4.4f, titleH = 11.9f;
+        const float left = 15.3f, right = 194.6f, headTop = 16.1f, headBottom = 30.3f, bottom = 280f, gap = 4.6f, titleH = 12.3f;
         d.Rect(left, headTop, right, headBottom, d.Frame, 0.3f);
-        d.Line(147f, headTop, 147f, headBottom, d.Frame, 0.3f);
-        d.Text($"{date.Year}년        월        일        요일", left + 4f, 24.2f, 3.5f, bold: false, Ink);
-        d.Text("날씨 :", 151f, 24.2f, 3.5f, bold: false, Ink);
+        d.Line(147.3f, headTop, 147.3f, headBottom, d.Frame, 0.3f);
+        d.Text("20____년   ____월   ____일   ____요일", left + 4f, 25.6f, 4.4f, bold: false, Ink);
+        d.Text("날씨 :", 151.5f, 25.6f, 4.4f, bold: false, Ink);
 
         var picTop = headBottom + gap;
         var avail = bottom - picTop - (gap + titleH + gap);
@@ -252,7 +264,7 @@ public static class UnderlayRenderer
 
         var titleTop = picTop + picH + gap;
         d.Rect(left, titleTop, right, titleTop + titleH, d.Frame, 0.3f);
-        d.Text("제목 :", left + 3f, titleTop + 7.6f, 3.4f, bold: true, Ink);
+        d.Text("제목 :", left + 3.4f, titleTop + 8f, 4.2f, bold: true, Ink);
 
         var gridTop = titleTop + titleH + gap;
         var gridW = right - left;

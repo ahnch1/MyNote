@@ -29,7 +29,7 @@ public enum UnderlayType
 /// </summary>
 public sealed record Underlay(
     UnderlayType Type = UnderlayType.Lined,
-    float LineGapMm = 9.5f,
+    float LineGapMm = 13.9f,
     uint LineColor = 0xFFCCCFDB,
     uint PaperColor = 0xFFF9F8F4,
     float PictureRatio = 0.56f,
@@ -98,9 +98,10 @@ public sealed record Underlay(
     /// <summary>간격을 조절할 수 있는 종류의 범위와 기본값 (없으면 null). 이름은 "줄 간격" 또는 "칸 간격".</summary>
     public static (string Name, float Min, float Max, float Default)? GapRange(UnderlayType t) => t switch
     {
-        UnderlayType.Lined or UnderlayType.KeywordLeft or UnderlayType.KeywordRight => ("줄 간격", 6f, 12f, 9.5f),
+        UnderlayType.Lined => ("줄 간격", 6f, 18f, 13.9f),
+        UnderlayType.KeywordLeft or UnderlayType.KeywordRight => ("줄 간격", 6f, 18f, 13.3f),
         UnderlayType.College => ("줄 간격", 5f, 10f, 6f),
-        UnderlayType.Checklist => ("줄 간격", 7f, 14f, 10.5f),
+        UnderlayType.Checklist => ("줄 간격", 8f, 30f, 25f),
         UnderlayType.Grid or UnderlayType.DotGrid => ("칸 간격", 3f, 10f, 5f),
         _ => null,
     };
