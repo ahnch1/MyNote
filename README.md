@@ -34,7 +34,7 @@ MyNote.slnx
 
 ## 필요한 도구
 
-- .NET SDK 10 (`dotnet --list-sdks`)
+- .NET SDK 10 (`dotnet --list-sdks`). 루트의 `global.json`이 SDK 10.0.4xx 이상의 10.x로 고정한다. .NET 11 SDK가 함께 설치돼 있어도 Android 워크로드가 설치된 SDK 10으로 빌드한다 (SDK 11로 빌드하면 Release의 AOT 단계에서 `Microsoft.NET.Runtime.MonoAOTCompiler.Task` SDK를 찾지 못한다).
 - Android 워크로드: `dotnet workload install android`
 - Android SDK (platform 36), JDK 17 — 기본 경로 `%LOCALAPPDATA%\Android\Sdk`
 - (선택) Visual Studio 2022 17.14+ / VS Code + C# Dev Kit
