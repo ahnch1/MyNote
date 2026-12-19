@@ -56,6 +56,7 @@ public partial class MainActivity : Activity
     private TextView _imageModeButton = null!, _deleteImageButton = null!;
     private TextView _lineButton = null!, _widthButton = null!, _undoButton = null!, _redoButton = null!, _spreadButton = null!;
     private readonly List<(View View, uint Color)> _paletteSwatches = new();
+    private readonly List<TextView> _favoriteButtons = new();
     private LinearLayout _recentBar = null!;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -70,6 +71,7 @@ public partial class MainActivity : Activity
         _nb = new NotebookSession(opened.Notebook, _library.LastPageIndex);
 
         _session.HandleRadiusPx = 14f * Resources!.DisplayMetrics!.Density;
+        ToolSettingsStore.Load(_session.Tools, ToolsPath); // 지난번 도구·색·즐겨찾기·감도
         _saveRunnable = new Java.Lang.Runnable(SaveWork);
         _hideUndoRunnable = new Java.Lang.Runnable(() => _undoDeleteBar.Visibility = ViewStates.Gone);
 
@@ -134,6 +136,7 @@ public partial class MainActivity : Activity
     {
         _handler.RemoveCallbacks(_saveRunnable);
         PackNow();
+        SaveTools();
         base.OnPause();
     }
 
@@ -187,6 +190,16 @@ public partial class MainActivity : Activity
         var row2 = NewToolRow();
         _lineButton = AddButton(row2, "실선", ShowLineTypeMenu);
         _widthButton = AddButton(row2, "0.7mm", ShowWidthPopup);
+        AddSeparator(row2);
+
+        // 즐겨찾기 3개 (기획서 3.1): 누르면 그 도구로, 길게 누르면 지금 도구로 바꾸거나 비운다
+        for (var i = 0; i < ToolSettings.FavoriteCount; i++)
+        {
+            var slot = i;
+            var fav = AddButton(row2, "", _ => OnFavoriteClick(slot));
+            fav.LongClick += (s, _) => ShowFavoriteMenu(slot, (View)s!);
+            _favoriteButtons.Add(fav);
+        }
         AddSeparator(row2);
 
         foreach (var c in ToolSettings.Palette)
@@ -382,9 +395,56 @@ public partial class MainActivity : Activity
         _redoButton.Enabled = _session.CanRedo;
         _redoButton.Alpha = _session.CanRedo ? 1f : 0.4f;
 
+        for (var i = 0; i < _favoriteButtons.Count; i++)
+        {
+            var b = _favoriteButtons[i];
+            var f = t.Favorites[i];
+            b.Text = f is null ? $"☆{i + 1}" : $"★{i + 1}"; // 도구 막대 폭을 아끼려고 이름은 뺀다 (색으로 구분)
+            b.SetTextColor(f is null ? Muted : ToAndroid(f.Color));
+            var bg = Rounded(t.IsFavoriteActive(i) ? SelectedColor : ButtonColor, Dp(6));
+            if (t.IsFavoriteActive(i)) bg.SetStroke(Dp(1.5f), SelectedStroke);
+            b.Background = bg;
+            b.ContentDescription = f is null ? $"즐겨찾기 {i + 1} (비어 있음)" : $"즐겨찾기 {i + 1}: {BrushCatalog.Get(f.Brush).Name}";
+        }
+
         var spreadBg = Rounded(_nb.SpreadMode ? SelectedColor : ButtonColor, Dp(6));
         if (_nb.SpreadMode) spreadBg.SetStroke(Dp(1.5f), SelectedStroke);
         _spreadButton.Background = spreadBg;
+    }
+
+    // ================= 즐겨찾기 (기획서 3.1) =================
+
+    /// <summary>채워진 칸이면 그 도구로 바꾸고, 빈 칸이면 지금 브러시를 넣는다.</summary>
+    private void OnFavoriteClick(int slot)
+    {
+        var t = _session.Tools;
+        if (t.Favorites[slot] is not null)
+        {
+            t.ApplyFavorite(slot);
+        }
+        else if (t.SaveFavorite(slot))
+        {
+            Toast.MakeText(this, $"즐겨찾기 {slot + 1}에 {t.CurrentInfo.Name}을(를) 넣었습니다. 길게 누르면 바꾸거나 비울 수 있습니다.", ToastLength.Short)!.Show();
+        }
+        else
+        {
+            Toast.MakeText(this, "브러시를 고른 뒤 눌러 즐겨찾기에 넣으세요.", ToastLength.Short)!.Show();
+        }
+    }
+
+    private void ShowFavoriteMenu(int slot, View anchor)
+    {
+        var t = _session.Tools;
+        var menu = new PopupMenu(this, anchor);
+        var save = menu.Menu!.Add(0, 1, 1, t.ActiveTool == Tool.Brush ? $"지금 도구({t.CurrentInfo.Name})로 바꾸기" : "지금 도구로 바꾸기 (브러시를 고르세요)")!;
+        save.SetEnabled(t.ActiveTool == Tool.Brush);
+        menu.Menu!.Add(0, 2, 2, "비우기")!.SetEnabled(t.Favorites[slot] is not null);
+        menu.MenuItemClick += (_, e) =>
+        {
+            if (e.Item!.ItemId == 1) t.SaveFavorite(slot);
+            else t.ClearFavorite(slot);
+        };
+        menu.Show();
     }
 
     // ================= 2페이지 펼침 (기획서 3.5, 8장 10단계) =================
@@ -671,6 +731,8 @@ public partial class MainActivity : Activity
         items.Add(0, 9, 9, "PNG로 내보내기 (이 페이지)");
         items.Add(0, 10, 10, "백업 만들기 (모든 노트)");
         items.Add(0, 11, 11, "백업에서 가져오기");
+        items.Add(0, 14, 12, "이 노트 이름 변경");
+        items.Add(0, 15, 12, "이 노트 복제");
         items.Add(0, 12, 12, "이 노트 삭제");
         items.Add(0, 13, 13, "MyNote 정보");
         menu.MenuItemClick += (_, e) =>
@@ -687,6 +749,8 @@ public partial class MainActivity : Activity
                 case 10: CreateBackup(); break;
                 case 11: RestoreBackup(); break;
                 case 12: ConfirmDeleteCurrentNotebook(); break;
+                case 14: AskRenameNotebook(); break;
+                case 15: AskDuplicateNotebook(); break;
                 case 13: StartActivity(new Intent(this, typeof(AboutActivity))); break;
                 case 3:
                     StartActivityForResult(new Intent(Intent.ActionOpenDocument).AddCategory(Intent.CategoryOpenable).SetType("*/*"), RequestImport);
@@ -715,6 +779,51 @@ public partial class MainActivity : Activity
             {
                 var title = string.IsNullOrWhiteSpace(input.Text) ? "새 노트" : input.Text!.Trim();
                 SwitchNotebook(() => _library.CreateNew(title));
+            })!
+            .SetNegativeButton("취소", (_, _) => { })!
+            .Show();
+    }
+
+    private void AskRenameNotebook() => AskTitle("이름 변경", _nb.Notebook.Title, "바꾸기", title => _nb.Rename(title));
+
+    /// <summary>노트 복제 (기획서 3.5): 지금 노트를 묶은 뒤 새 제목으로 복사하고, 복사본을 열지 묻는다.</summary>
+    private void AskDuplicateNotebook()
+    {
+        if (_session.IsBusy) return;
+        AskTitle("노트 복제", NotebookLibrary.CopyTitle(_nb.Notebook.Title), "복제", title =>
+        {
+            if (!PackNow()) return;
+            try
+            {
+                var copy = _library.Duplicate(_ws.SourcePath, title);
+                new AlertDialog.Builder(this)
+                    .SetMessage($"'{title}' 노트를 만들었습니다. 지금 열까요?")!
+                    .SetPositiveButton("열기", (_, _) => SwitchNotebook(() => _library.Open(copy)))!
+                    .SetNegativeButton("나중에", (_, _) => { })!
+                    .Show();
+            }
+            catch (Exception ex)
+            {
+                ShowError("노트를 복제하지 못했습니다.", ex);
+            }
+        });
+    }
+
+    private void AskTitle(string dialogTitle, string initial, string ok, Action<string> done)
+    {
+        var input = new EditText(this) { Text = initial };
+        input.SetSingleLine(true);
+        input.SetSelectAllOnFocus(true);
+        var box = new FrameLayout(this);
+        box.SetPadding(Dp(20), Dp(8), Dp(20), 0);
+        box.AddView(input);
+        new AlertDialog.Builder(this)
+            .SetTitle(dialogTitle)!
+            .SetView(box)!
+            .SetPositiveButton(ok, (_, _) =>
+            {
+                var title = input.Text?.Trim();
+                if (!string.IsNullOrEmpty(title)) done(title);
             })!
             .SetNegativeButton("취소", (_, _) => { })!
             .Show();
@@ -791,6 +900,16 @@ public partial class MainActivity : Activity
     {
         try { _ws.Flush(_nb.Notebook); }
         catch (Exception ex) { ShowError("자동 저장에 실패했습니다.", ex); }
+        SaveTools();
+    }
+
+    private string ToolsPath => Path.Combine(_library.WorkRoot, ToolSettingsStore.FileName);
+
+    /// <summary>도구 설정 저장 (실패해도 노트에는 영향이 없으므로 알리지 않는다).</summary>
+    private void SaveTools()
+    {
+        try { ToolSettingsStore.Save(_session.Tools, ToolsPath); }
+        catch (Exception) { /* 다음 저장 때 다시 */ }
     }
 
     private bool PackNow()

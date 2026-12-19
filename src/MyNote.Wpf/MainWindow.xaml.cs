@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     private EditorSession _session => _nb.Editor;
     private readonly Dictionary<BrushCategory, ToggleButton> _categoryButtons = new();
     private readonly List<(Border Swatch, uint Color)> _paletteSwatches = new();
+    private readonly List<ToggleButton> _favoriteButtons = new();
     private float _dpiScale = 1f;
     private long _lastInputMs;
     private bool _syncing;
@@ -57,6 +58,7 @@ public partial class MainWindow : Window
         var opened = _library.OpenLastOrNew("내 노트");
         _ws = opened.Workspace;
         _nb = new NotebookSession(opened.Notebook, _library.LastPageIndex);
+        ToolSettingsStore.Load(_session.Tools, ToolsPath); // 지난번 도구·색·즐겨찾기·감도
         if (opened.Recovered) _notice = "지난번에 묶지 못한 내용을 복구했습니다.";
 
         InitializeComponent();
@@ -91,7 +93,7 @@ public partial class MainWindow : Window
         _autosave.Tick += (_, _) => { _autosave.Stop(); SaveWork(); };
         _undoDeleteTimer.Tick += (_, _) => { _undoDeleteTimer.Stop(); UndoDeleteBar.Visibility = Visibility.Collapsed; };
         CompositionTarget.Rendering += (_, _) => { if (_session.IsAnimating) Canvas.InvalidateVisual(); };
-        Closing += (_, _) => { _autosave.Stop(); PackNow(); };
+        Closing += (_, _) => { _autosave.Stop(); PackNow(); SaveTools(); };
         Closed += (_, _) => _nb.Dispose();
         Canvas.SizeChanged += (_, _) => ApplyOrientation();
 
@@ -120,6 +122,16 @@ public partial class MainWindow : Window
         EraserButton.Content = IconContent(BrushCatalog.EraserIconKey, false);
 
         foreach (var (_, name) in LineTypes) LineTypeBox.Items.Add(name);
+
+        for (var i = 0; i < ToolSettings.FavoriteCount; i++)
+        {
+            var slot = i;
+            var fav = new ToggleButton { MinWidth = 34, FontSize = 14 };
+            fav.Click += (_, _) => OnFavoriteClick(slot);
+            fav.MouseRightButtonUp += (_, e) => { ShowFavoriteMenu(slot, fav); e.Handled = true; };
+            _favoriteButtons.Add(fav);
+            FavoriteBar.Children.Add(fav);
+        }
 
         foreach (var c in ToolSettings.Palette)
         {
@@ -214,6 +226,18 @@ public partial class MainWindow : Window
             var eraser = t.ActiveTool == Tool.Eraser;
             var imageMode = t.ActiveTool == Tool.Image;
             var brushMode = t.ActiveTool == Tool.Brush;
+
+            for (var i = 0; i < _favoriteButtons.Count; i++)
+            {
+                var f = t.Favorites[i];
+                var b = _favoriteButtons[i];
+                b.Content = f is null ? $"☆{i + 1}" : $"★{i + 1}";
+                b.Foreground = f is null ? Brushes.Gray : new SolidColorBrush(ToWpf(f.Color));
+                b.IsChecked = t.IsFavoriteActive(i);
+                b.ToolTip = f is null
+                    ? $"즐겨찾기 {i + 1}: 비어 있음 (클릭하면 지금 브러시를 넣습니다)"
+                    : $"즐겨찾기 {i + 1}: {BrushCatalog.Get(f.Brush).Name} {f.WidthMm:0.0}mm (오른쪽 클릭: 바꾸기·비우기)";
+            }
 
             foreach (var (cat, btn) in _categoryButtons)
             {
@@ -371,6 +395,30 @@ public partial class MainWindow : Window
     {
         if (WidthLabel is not null) WidthLabel.Text = $"{e.NewValue:0.0}mm";
         if (!_syncing) _session.Tools.SetWidth((float)e.NewValue);
+    }
+
+    // ---------- 즐겨찾기 (기획서 3.1) ----------
+
+    private void OnFavoriteClick(int slot)
+    {
+        var t = _session.Tools;
+        if (t.Favorites[slot] is not null) t.ApplyFavorite(slot);
+        else if (t.SaveFavorite(slot)) _notice = $"즐겨찾기 {slot + 1}에 {t.CurrentInfo.Name}을(를) 넣었습니다.";
+        else _notice = "브러시를 고른 뒤 눌러 즐겨찾기에 넣으세요.";
+        RefreshUi(); // 토글 상태를 되돌린다
+    }
+
+    private void ShowFavoriteMenu(int slot, FrameworkElement anchor)
+    {
+        var t = _session.Tools;
+        var menu = new ContextMenu { PlacementTarget = anchor };
+        var save = new MenuItem { Header = "지금 도구로 바꾸기", IsEnabled = t.ActiveTool == Tool.Brush };
+        save.Click += (_, _) => t.SaveFavorite(slot);
+        var clear = new MenuItem { Header = "비우기", IsEnabled = t.Favorites[slot] is not null };
+        clear.Click += (_, _) => t.ClearFavorite(slot);
+        menu.Items.Add(save);
+        menu.Items.Add(clear);
+        menu.IsOpen = true;
     }
 
     private void OnUndo(object sender, RoutedEventArgs e) => _session.Undo();
@@ -598,6 +646,15 @@ public partial class MainWindow : Window
     {
         try { _ws.Flush(_nb.Notebook); }
         catch (Exception ex) { ShowError("자동 저장에 실패했습니다.", ex); }
+        SaveTools();
+    }
+
+    private string ToolsPath => System.IO.Path.Combine(_library.WorkRoot, ToolSettingsStore.FileName);
+
+    private void SaveTools()
+    {
+        try { ToolSettingsStore.Save(_session.Tools, ToolsPath); }
+        catch (Exception) { /* 다음 저장 때 다시 */ }
     }
 
     /// <summary>.mnt로 묶기 (노트를 닫거나 바꿀 때).</summary>

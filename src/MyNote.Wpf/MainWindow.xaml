@@ -47,6 +47,10 @@
             <TextBlock x:Name="WidthLabel" Width="50" VerticalAlignment="Center" Margin="4,0" />
             <Border Style="{StaticResource Sep}" />
 
+            <!-- 즐겨찾기 3개 (기획서 3.1): 클릭 = 그 도구로 (빈 칸은 지금 브러시 넣기), 오른쪽 클릭 = 바꾸기·비우기 -->
+            <StackPanel x:Name="FavoriteBar" Orientation="Horizontal" VerticalAlignment="Center" />
+            <Border Style="{StaticResource Sep}" />
+
             <StackPanel x:Name="PaletteBar" Orientation="Horizontal" VerticalAlignment="Center" />
             <Button x:Name="CustomColorButton" Content="＋" ToolTip="사용자 색상" Click="OnCustomColorClick" />
             <TextBlock Text="최근" VerticalAlignment="Center" Margin="6,0,2,0" Foreground="#776F64" />

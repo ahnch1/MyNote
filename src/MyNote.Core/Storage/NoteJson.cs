@@ -82,6 +82,41 @@ internal sealed class AppStateDto
     public bool? SpreadView { get; set; }
 }
 
+/// <summary>도구 설정 (tools.json, 작업 폴더). 색은 #AARRGGBB, 브러시·분류·선 타입은 이름.</summary>
+internal sealed class ToolsDto
+{
+    public string? ActiveBrush { get; set; }
+    public float EraserRadiusMm { get; set; } = 3f;
+    public float PressureSensitivity { get; set; } = 1f;
+    public float SpeedStrength { get; set; } = 1f;
+    public List<string>? RecentColors { get; set; }
+    public Dictionary<string, BrushDto> Brushes { get; set; } = new();
+    public Dictionary<string, string> LastInCategory { get; set; } = new();
+    public List<FavoriteDto?>? Favorites { get; set; }
+}
+
+internal sealed class BrushDto
+{
+    public float WidthMm { get; set; }
+    public string Color { get; set; } = "#FF202020";
+    public string Line { get; set; } = "Solid";
+    public float DashLength { get; set; } = 5f;
+    public float Gap { get; set; } = 3f;
+    public float DotSize { get; set; } = 1.2f;
+    public float NibAngleDeg { get; set; } = 45f;
+    public float SprayDensity { get; set; } = 1f;
+    public float SprayParticle { get; set; } = 1f;
+    public float SprayScatter { get; set; } = 1f;
+    public float SprayOpacity { get; set; } = 1f;
+}
+
+internal sealed class FavoriteDto
+{
+    public string Brush { get; set; } = "";
+    public BrushDto? Settings { get; set; }
+}
+
+[JsonSerializable(typeof(ToolsDto))]
 [JsonSerializable(typeof(ManifestDto))]
 [JsonSerializable(typeof(PageDto))]
 [JsonSerializable(typeof(CoverDto))]

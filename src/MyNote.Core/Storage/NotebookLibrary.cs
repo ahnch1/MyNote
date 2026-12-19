@@ -143,6 +143,36 @@ public sealed class NotebookLibrary
         }
     }
 
+    // ================= 복제 (기획서 3.5 노트북 관리) =================
+
+    /// <summary>"제목 사본" 처럼 복제본에 쓸 제목.</summary>
+    public static string CopyTitle(string title) => title.Trim() + " 사본";
+
+    /// <summary>
+    /// 노트를 통째로(페이지·이미지·표지) 복제해 보관 폴더에 새 제목으로 둔다. 원본은 그대로다.
+    /// 지금 열린 노트라면 먼저 Pack해 최신 내용을 담는다.
+    /// </summary>
+    /// <returns>복제한 파일 경로</returns>
+    public string Duplicate(string path, string newTitle)
+    {
+        newTitle = string.IsNullOrWhiteSpace(newTitle) ? CopyTitle(NotePackage.ReadInfo(path).Title) : newTitle.Trim();
+        var dest = UniquePath(newTitle);
+        File.Copy(path, dest);
+        try
+        {
+            var r = Workspace.OpenOrRecover(dest, WorkRoot);
+            r.Notebook.Title = newTitle; // 제목이 바뀌어 manifest를 다시 쓰고 묶는다
+            r.Workspace.Pack(r.Notebook);
+            Directory.Delete(r.Workspace.WorkDir, recursive: true);
+            return dest;
+        }
+        catch
+        {
+            try { File.Delete(dest); } catch (IOException) { }
+            throw;
+        }
+    }
+
     // ================= 삭제 (기획서 3.5 노트북 관리) =================
 
     /// <summary>
