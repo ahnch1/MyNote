@@ -14,6 +14,11 @@ public sealed class NotebookSession : IDisposable
     public NotebookSession(Notebook notebook, int pageIndex = 0)
     {
         Notebook = notebook;
+        Editor.PartnerTouched += () =>
+        {
+            var j = SpreadPartnerIndex(CurrentIndex, PageCount);
+            if (SpreadMode && j >= 0) Show(j);
+        };
         Show(Math.Clamp(pageIndex, 0, notebook.Pages.Count - 1));
     }
 
@@ -23,7 +28,72 @@ public sealed class NotebookSession : IDisposable
     public Page CurrentPage => Notebook.Pages[CurrentIndex];
     public int PageCount => Notebook.Pages.Count;
     public bool IsFirstPage => CurrentIndex == 0;
-    public bool IsLastPage => CurrentIndex == PageCount - 1;
+
+    /// <summary>더 넘길 페이지가 없음 (펼침에서는 마지막 펼침).</summary>
+    public bool IsLastPage => NextIndex() >= PageCount;
+
+    // ---------------- 2페이지 펼침 (기획서 3.5) ----------------
+    // 책처럼 1쪽은 오른쪽에 혼자, 그 뒤로 왼쪽 = 짝수 쪽, 오른쪽 = 홀수 쪽 (2·3쪽, 4·5쪽 …). index는 0부터.
+
+    /// <summary>가로 화면 2페이지 펼침. 넘김은 두 페이지 단위이고, 펜이 닿은 쪽이 현재 페이지가 된다.</summary>
+    public bool SpreadMode { get; private set; }
+
+    public void SetSpreadMode(bool on)
+    {
+        if (SpreadMode == on) return;
+        SpreadMode = on;
+        UpdateSpread();
+        PagesChanged?.Invoke();
+    }
+
+    /// <summary>펼침에서 왼쪽에 놓이는 쪽인지 (짝수 쪽 = 홀수 index).</summary>
+    public static bool IsLeftInSpread(int index) => index % 2 == 1;
+
+    /// <summary>같이 펼쳐지는 쪽의 index. 없으면 -1.</summary>
+    public static int SpreadPartnerIndex(int index, int count)
+    {
+        var j = IsLeftInSpread(index) ? index + 1 : index - 1;
+        return j >= 0 && j < count ? j : -1;
+    }
+
+    /// <summary>index가 속한 펼침의 첫 쪽 (1쪽은 혼자, 그다음은 왼쪽 쪽).</summary>
+    public static int SpreadStart(int index) => index == 0 ? 0 : IsLeftInSpread(index) ? index : index - 1;
+
+    /// <summary>지금 보이는 쪽 범위 (index). 한 페이지 보기면 같은 값.</summary>
+    public (int First, int Last) VisiblePages
+    {
+        get
+        {
+            if (!SpreadMode) return (CurrentIndex, CurrentIndex);
+            var j = SpreadPartnerIndex(CurrentIndex, PageCount);
+            return j < 0 ? (CurrentIndex, CurrentIndex) : (Math.Min(CurrentIndex, j), Math.Max(CurrentIndex, j));
+        }
+    }
+
+    private int NextIndex()
+    {
+        if (!SpreadMode) return CurrentIndex + 1;
+        var start = SpreadStart(CurrentIndex);
+        return start == 0 ? 1 : start + 2;
+    }
+
+    private int PrevIndex()
+    {
+        if (!SpreadMode) return CurrentIndex - 1;
+        var start = SpreadStart(CurrentIndex);
+        return start <= 1 ? start - 1 : start - 2;
+    }
+
+    private void UpdateSpread()
+    {
+        if (!SpreadMode)
+        {
+            Editor.SetSpread(SpreadSlot.Single, null);
+            return;
+        }
+        var j = SpreadPartnerIndex(CurrentIndex, PageCount);
+        Editor.SetSpread(IsLeftInSpread(CurrentIndex) ? SpreadSlot.Left : SpreadSlot.Right, j >= 0 ? Notebook.Pages[j] : null);
+    }
     public bool CanDeletePage => PageCount > 1 && !Editor.IsBusy;
 
     /// <summary>직전에 지운 페이지를 되돌릴 수 있음 (다른 페이지 구조 변경 전까지).</summary>
@@ -44,21 +114,27 @@ public sealed class NotebookSession : IDisposable
     public bool GoTo(int index, bool animate = true)
     {
         if (index < 0 || index >= PageCount || index == CurrentIndex || Editor.IsBusy) return false;
-        if (animate) Editor.BeginPageTransition(index - CurrentIndex);
+        // 펼침에서 같은 펼침 안의 쪽으로 옮길 때는 넘기지 않는다
+        var sameSpread = SpreadMode && SpreadStart(index) == SpreadStart(CurrentIndex);
+        if (animate && !sameSpread) Editor.BeginPageTransition(index - CurrentIndex);
         Show(index);
         return true;
     }
 
-    public bool Next() => GoTo(CurrentIndex + 1);
-    public bool Prev() => GoTo(CurrentIndex - 1);
+    /// <summary>다음 페이지 (펼침에서는 다음 펼침의 왼쪽 쪽).</summary>
+    public bool Next() => GoTo(NextIndex());
 
-    /// <summary>현재 페이지 뒤에 새 페이지를 넣고 그리로 이동한다.</summary>
+    /// <summary>이전 페이지 (펼침에서는 이전 펼침의 첫 쪽).</summary>
+    public bool Prev() => GoTo(PrevIndex());
+
+    /// <summary>현재 페이지 뒤에 새 페이지를 넣고 그리로 이동한다. 펼침에서는 지금 펼침 뒤에 넣는다.</summary>
     public void AddPageAfterCurrent()
     {
         if (Editor.IsBusy) return;
-        Notebook.Pages.Insert(CurrentIndex + 1, Notebook.NewPage());
+        var at = SpreadMode ? VisiblePages.Last + 1 : CurrentIndex + 1;
+        Notebook.Pages.Insert(at, Notebook.NewPage());
         _lastDeleted = null;
-        GoTo(CurrentIndex + 1);
+        GoTo(at);
     }
 
     public bool DeleteCurrentPage() => DeletePage(CurrentIndex);
@@ -88,6 +164,7 @@ public sealed class NotebookSession : IDisposable
         Notebook.Pages.Insert(to, page);
         _lastDeleted = null; // 지운 자리가 달라졌으므로
         CurrentIndex = Notebook.Pages.IndexOf(current);
+        UpdateSpread();
         PagesChanged?.Invoke();
         return true;
     }
@@ -150,6 +227,7 @@ public sealed class NotebookSession : IDisposable
         var page = CurrentPage;
         if (!_histories.TryGetValue(page, out var history)) _histories[page] = history = new UndoStack();
         Editor.Load(page, history);
+        UpdateSpread();
         PagesChanged?.Invoke();
     }
 

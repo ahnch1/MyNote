@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace MyNote.Core.Storage;
 
-// .dnote 안의 JSON 형식 (기획서 5장). Android Release 빌드의 트리밍에도 안전하도록 소스 생성기를 쓴다.
+// .mnt 안의 JSON 형식 (기획서 5장). Android Release 빌드의 트리밍에도 안전하도록 소스 생성기를 쓴다.
 
 internal sealed class ManifestDto
 {
@@ -71,11 +71,15 @@ internal sealed class WorkSessionDto
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
-/// <summary>앱 상태: 마지막으로 연 노트와 페이지.</summary>
+/// <summary>앱 상태: 마지막으로 연 노트와 페이지, 내보내기·펼침 설정.</summary>
 internal sealed class AppStateDto
 {
     public string? LastOpenedPath { get; set; }
     public int LastPageIndex { get; set; }
+    /// <summary>내보내기에 속지 포함 (없으면 포함).</summary>
+    public bool? ExportIncludePaper { get; set; }
+    /// <summary>가로 화면 2페이지 펼침 (없으면 한 페이지).</summary>
+    public bool? SpreadView { get; set; }
 }
 
 [JsonSerializable(typeof(ManifestDto))]
@@ -83,10 +87,10 @@ internal sealed class AppStateDto
 [JsonSerializable(typeof(CoverDto))]
 [JsonSerializable(typeof(WorkSessionDto))]
 [JsonSerializable(typeof(AppStateDto))]
-internal partial class DnoteJsonContext : JsonSerializerContext
+internal partial class NoteJsonContext : JsonSerializerContext
 {
     /// <summary>camelCase, 들여쓰기, 한글을 그대로 쓰는 설정.</summary>
-    public static DnoteJsonContext Pretty { get; } = new(new JsonSerializerOptions
+    public static NoteJsonContext Pretty { get; } = new(new JsonSerializerOptions
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,

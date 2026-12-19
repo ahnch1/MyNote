@@ -61,7 +61,7 @@ public sealed class ImageTests : IDisposable
         Assert.Equal(ImageImport.MaxLongSidePx, asset.PixelWidth);
         Assert.Equal(1240, asset.PixelHeight);
         Assert.EndsWith(".webp", asset.Name);
-        Assert.True(DnoteEntries.IsSafeAssetName(asset.Name));
+        Assert.True(NoteEntries.IsSafeAssetName(asset.Name));
 
         using var codec = SKCodec.Create(new SKMemoryStream(asset.Data));
         Assert.Equal(SKEncodedImageFormat.Webp, codec.EncodedFormat);
@@ -245,7 +245,7 @@ public sealed class ImageTests : IDisposable
     [Fact]
     public void Images_survive_save_and_reopen_and_share_one_asset()
     {
-        var path = Path.Combine(_root, "notes", "img.dnote");
+        var path = Path.Combine(_root, "notes", "img.mnt");
         var work = Path.Combine(_root, "work");
         var (ws, nb, _) = Workspace.OpenOrRecover(path, work);
 
@@ -258,7 +258,7 @@ public sealed class ImageTests : IDisposable
         using (var zip = ZipFile.OpenRead(path))
             Assert.Single(zip.Entries, e => e.FullName.StartsWith("assets/"));
 
-        var back = DnotePackage.Read(path);
+        var back = NotePackage.Read(path);
         var imgs = back.Pages[0].Images;
         Assert.Equal(2, imgs.Count);
         Assert.Equal(new ImagePlacement(10, 20, 64, 48, 15), imgs[0].Placement);
@@ -269,7 +269,7 @@ public sealed class ImageTests : IDisposable
     [Fact]
     public void Unused_assets_are_removed_on_pack_and_restored_by_undo()
     {
-        var path = Path.Combine(_root, "notes", "gc.dnote");
+        var path = Path.Combine(_root, "notes", "gc.mnt");
         var work = Path.Combine(_root, "work");
         var (ws, nb, _) = Workspace.OpenOrRecover(path, work);
         var session = new NotebookSession(nb);
@@ -285,13 +285,13 @@ public sealed class ImageTests : IDisposable
 
         editor.Undo();
         ws.Pack(nb);
-        Assert.Single(DnotePackage.Read(path).Pages[0].Images);
+        Assert.Single(NotePackage.Read(path).Pages[0].Images);
     }
 
     [Fact]
     public void Missing_or_unsafe_asset_skips_only_that_image()
     {
-        var path = Path.Combine(_root, "notes", "bad.dnote");
+        var path = Path.Combine(_root, "notes", "bad.mnt");
         var work = Path.Combine(_root, "work");
         var (ws, nb, _) = Workspace.OpenOrRecover(path, work);
         nb.Pages[0].Images.Add(new PageImage(ImageImport.Import(MakePng(50, 50)), new ImagePlacement(1, 1, 10, 10, 0)));
@@ -301,17 +301,17 @@ public sealed class ImageTests : IDisposable
         // page json의 asset 이름을 경로 문자로 바꾸고, 존재하지 않는 이미지도 하나 추가
         using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
         {
-            var entry = zip.GetEntry(DnoteEntries.PageJson(nb.Pages[0].Id))!;
+            var entry = zip.GetEntry(NoteEntries.PageJson(nb.Pages[0].Id))!;
             string json;
             using (var r = new StreamReader(entry.Open())) json = r.ReadToEnd();
             var name = nb.Pages[0].Images[0].Asset.Name;
             json = json.Replace("\"images\": [", $"\"images\": [ {{ \"asset\": \"../../evil.webp\", \"w\": 5, \"h\": 5 }}, {{ \"asset\": \"img_missing.webp\", \"w\": 5, \"h\": 5 }},");
             entry.Delete();
-            using var w = new StreamWriter(zip.CreateEntry(DnoteEntries.PageJson(nb.Pages[0].Id)).Open());
+            using var w = new StreamWriter(zip.CreateEntry(NoteEntries.PageJson(nb.Pages[0].Id)).Open());
             w.Write(json);
         }
 
-        var back = DnotePackage.Read(path);
+        var back = NotePackage.Read(path);
         Assert.Single(back.Pages[0].Images);
     }
 }

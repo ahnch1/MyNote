@@ -7,7 +7,7 @@ using Color = Android.Graphics.Color;
 
 namespace MyNote.Android;
 
-/// <summary>6단계 마감: 페이지 목록, 노트 삭제, PDF/PNG 내보내기, 백업 (WPF의 FinishWindows와 같은 구성).</summary>
+/// <summary>6단계 마감: 페이지 목록, 노트 삭제, PDF/PNG 내보내기(9단계 속지 포함 여부), 백업 (WPF의 FinishWindows와 같은 구성).</summary>
 public partial class MainActivity
 {
     private const int RequestPdf = 5;
@@ -177,10 +177,28 @@ public partial class MainActivity
         StartActivityForResult(intent, requestCode);
     }
 
-    private void ExportPdf() => StartCreateDocument("application/pdf", PageExporter.SafeFileName(_nb.Notebook.Title) + ".pdf", RequestPdf);
+    private void ExportPdf() => AskIncludePaper("PDF로 내보내기", "PDF는 흰 배경", () =>
+        StartCreateDocument("application/pdf", PageExporter.SafeFileName(_nb.Notebook.Title) + ".pdf", RequestPdf));
 
-    private void ExportPng() => StartCreateDocument("image/png",
-        PageExporter.PngFileName(_nb.Notebook.Title, _nb.CurrentIndex + 1, _nb.PageCount), RequestPng);
+    private void ExportPng() => AskIncludePaper("PNG로 내보내기", "PNG는 투명 배경", () =>
+        StartCreateDocument("image/png", PageExporter.PngFileName(_nb.Notebook.Title, _nb.CurrentIndex + 1, _nb.PageCount), RequestPng));
+
+    /// <summary>속지(언더레이 + 재질) 포함 여부를 묻는다. 기본 선택은 지난번 값.</summary>
+    private void AskIncludePaper(string title, string blankNote, Action next)
+    {
+        var choice = _library.ExportIncludePaper ? 0 : 1;
+        new AlertDialog.Builder(this)
+            .SetTitle(title)!
+            .SetSingleChoiceItems(new[] { "속지 포함 (속지 + 재질 + 이미지 + 필기)", $"속지 빼기 (이미지 + 필기만, {blankNote})" }, choice,
+                (_, e) => choice = e.Which)!
+            .SetPositiveButton("다음", (_, _) =>
+            {
+                _library.ExportIncludePaper = choice == 0; // 파일을 고른 뒤 이 값으로 쓴다
+                next();
+            })!
+            .SetNegativeButton("취소", (_, _) => { })!
+            .Show();
+    }
 
     private void CreateBackup()
     {
@@ -202,11 +220,11 @@ public partial class MainActivity
             switch (requestCode)
             {
                 case RequestPdf:
-                    WriteUri(uri, s => PageExporter.WritePdf(_nb.Notebook.Pages, s, _nb.Notebook.Title));
+                    WriteUri(uri, s => PageExporter.WritePdf(_nb.Notebook.Pages, s, _nb.Notebook.Title, _library.ExportIncludePaper));
                     Toast.MakeText(this, $"PDF로 내보냈습니다 ({_nb.PageCount}쪽).", ToastLength.Short)!.Show();
                     break;
                 case RequestPng:
-                    WriteUri(uri, s => s.Write(PageExporter.RenderPng(_nb.CurrentPage)));
+                    WriteUri(uri, s => s.Write(PageExporter.RenderPng(_nb.CurrentPage, includePaper: _library.ExportIncludePaper)));
                     Toast.MakeText(this, "PNG로 내보냈습니다.", ToastLength.Short)!.Show();
                     break;
                 case RequestBackup:

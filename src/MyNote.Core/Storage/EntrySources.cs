@@ -2,7 +2,7 @@ using System.IO.Compression;
 
 namespace MyNote.Core.Storage;
 
-/// <summary>.dnote 항목 읽기. 같은 코드로 zip 파일과 압축을 푼 작업 폴더를 모두 읽는다.</summary>
+/// <summary>.mnt 항목 읽기. 같은 코드로 zip 파일과 압축을 푼 작업 폴더를 모두 읽는다.</summary>
 public interface IEntrySource
 {
     /// <returns>없으면 null</returns>
@@ -31,7 +31,7 @@ public sealed class ZipEntrySource(ZipArchive zip) : IEntrySource
     }
 }
 
-public static class DnoteEntries
+public static class NoteEntries
 {
     public const string Manifest = "manifest.json";
     public const string Cover = "cover/cover.json";

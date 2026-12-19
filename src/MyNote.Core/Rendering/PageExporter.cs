@@ -3,7 +3,10 @@ using SkiaSharp;
 
 namespace MyNote.Core.Rendering;
 
-/// <summary>PDF·PNG 내보내기 (기획서 8장 6단계). 화면과 같은 PageRenderer.DrawPage로 그린다.</summary>
+/// <summary>
+/// PDF·PNG 내보내기 (기획서 3.7, 8장 6·9단계). 화면과 같은 PageRenderer.DrawPage로 그린다.
+/// 속지를 넣으면 언더레이 + 재질(색) + 이미지 + 필기, 빼면 이미지 + 필기만 (PNG는 배경 투명, PDF는 흰 배경).
+/// </summary>
 public static class PageExporter
 {
     /// <summary>A4 한 쪽 = 595×842 pt (1 pt = 1/72 inch).</summary>
@@ -11,10 +14,12 @@ public static class PageExporter
 
     public const int DefaultPngDpi = 200;
 
+    private static readonly SKPaint WhitePaint = new() { Color = SKColors.White, Style = SKPaintStyle.Fill };
+
     /// <summary>
     /// 페이지들을 A4 PDF로 쓴다. 획·속지는 벡터로 들어가고, 질감·입자처럼 레이어를 쓰는 부분은 Skia가 알아서 처리한다.
     /// </summary>
-    public static void WritePdf(IReadOnlyList<Page> pages, Stream output, string title)
+    public static void WritePdf(IReadOnlyList<Page> pages, Stream output, string title, bool includePaper = true)
     {
         if (pages.Count == 0) throw new ArgumentException("내보낼 페이지가 없습니다.", nameof(pages));
         var meta = new SKDocumentPdfMetadata
@@ -32,7 +37,8 @@ public static class PageExporter
         {
             var canvas = doc.BeginPage(Page.WidthMm * PtPerMm, Page.HeightMm * PtPerMm);
             canvas.Scale(PtPerMm);
-            PageRenderer.DrawPage(canvas, page);
+            if (!includePaper) canvas.DrawRect(new SKRect(0, 0, Page.WidthMm, Page.HeightMm), WhitePaint);
+            PageRenderer.DrawPage(canvas, page, includePaper);
             doc.EndPage();
         }
         doc.Close();
@@ -43,15 +49,15 @@ public static class PageExporter
         (int)MathF.Round(Page.WidthMm / 25.4f * dpi),
         (int)MathF.Round(Page.HeightMm / 25.4f * dpi));
 
-    public static byte[] RenderPng(Page page, int dpi = DefaultPngDpi)
+    public static byte[] RenderPng(Page page, int dpi = DefaultPngDpi, bool includePaper = true)
     {
         var size = PngSize(dpi);
         using var surface = SKSurface.Create(new SKImageInfo(size.Width, size.Height, SKColorType.Rgba8888, SKAlphaType.Premul))
             ?? throw new InvalidOperationException("이미지를 만들 수 없습니다.");
         var canvas = surface.Canvas;
-        canvas.Clear(SKColors.White);
+        canvas.Clear(includePaper ? SKColors.White : SKColors.Transparent);
         canvas.Scale(size.Width / Page.WidthMm);
-        PageRenderer.DrawPage(canvas, page);
+        PageRenderer.DrawPage(canvas, page, includePaper);
         using var image = surface.Snapshot();
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
         return data.ToArray();

@@ -19,6 +19,17 @@ public enum PointerKind
     Touch,
 }
 
+/// <summary>2페이지 펼침에서 편집 중인 페이지의 자리.</summary>
+public enum SpreadSlot
+{
+    /// <summary>한 페이지 보기</summary>
+    Single,
+    /// <summary>펼침의 왼쪽 (짝수 쪽)</summary>
+    Left,
+    /// <summary>펼침의 오른쪽 (홀수 쪽)</summary>
+    Right,
+}
+
 /// <summary>
 /// 편집 화면 한 페이지의 상태와 입력 처리. WPF와 Android는 입력을 넘기고 Render만 호출한다.
 /// </summary>
@@ -26,7 +37,9 @@ public sealed class EditorSession : IDisposable
 {
     private readonly PageRenderer _renderer = new();
     private readonly StrokeBuilder _builder = new();
-    private PageLayout _layout;
+    private PageLayout _layout, _partnerLayout;
+    private int _viewW, _viewH;
+    private float _viewMargin;
 
     private RemoveStrokesEdit? _eraseEdit;
     private SKPoint? _eraserMm;
@@ -66,6 +79,46 @@ public sealed class EditorSession : IDisposable
     public Page Page { get; private set; } = new();
     public ToolSettings Tools { get; } = new();
     public UndoStack History { get; private set; } = new();
+
+    /// <summary>2페이지 펼침에서 이 페이지의 자리 (기획서 3.5).</summary>
+    public SpreadSlot Slot { get; private set; } = SpreadSlot.Single;
+
+    /// <summary>함께 펼친 다른 쪽. 첫 쪽처럼 짝이 없으면 null. 그리기만 하고, 펜이 닿으면 <see cref="PartnerTouched"/>.</summary>
+    public Page? Partner { get; private set; }
+
+    /// <summary>
+    /// 펜이 펼친 다른 쪽에 닿았을 때 (입력 처리 전에 동기적으로). 호스트는 그 페이지를 Load하고 SetSpread로 자리를 바꾼다.
+    /// 이어지는 입력은 바뀐 페이지에 들어간다.
+    /// </summary>
+    public event Action? PartnerTouched;
+
+    /// <summary>펼침 자리와 함께 그릴 쪽을 정한다. Single이면 한 페이지 보기.</summary>
+    public void SetSpread(SpreadSlot slot, Page? partner)
+    {
+        if (slot == SpreadSlot.Single) partner = null;
+        if (Slot == slot && ReferenceEquals(Partner, partner)) return;
+        Slot = slot;
+        Partner = partner;
+        UpdateLayout();
+        Invalidated?.Invoke();
+    }
+
+    /// <summary>화면 픽셀 좌표가 펼친 다른 쪽 위인지.</summary>
+    public bool IsOnPartner(float px, float py) =>
+        Partner is not null && !_layout.ContainsPx(px, py) && _partnerLayout.ContainsPx(px, py);
+
+    private void UpdateLayout()
+    {
+        if (_viewW <= 0 || _viewH <= 0) return;
+        if (Slot == SpreadSlot.Single)
+        {
+            _layout = PageLayout.Fit(_viewW, _viewH, _viewMargin);
+            _partnerLayout = default;
+            return;
+        }
+        var (left, right) = PageLayout.FitSpread(_viewW, _viewH, _viewMargin, _viewMargin);
+        (_layout, _partnerLayout) = Slot == SpreadSlot.Left ? (left, right) : (right, left);
+    }
 
     /// <summary>페이지 넘김 애니메이션 중이면 true. 호스트는 다음 프레임을 다시 그려야 한다.</summary>
     public bool IsAnimating => _transitionFrom is not null;
@@ -120,6 +173,10 @@ public sealed class EditorSession : IDisposable
     {
         if (_layout.Scale <= 0f) return false;
         if (IsBusy) return true;
+
+        // 펼침: 다른 쪽에 펜이 닿으면 그 쪽이 현재 페이지가 된다 (이미지 편집 모드에서는 손가락도)
+        if (IsOnPartner(px, py) && (kind != PointerKind.Touch || Tools.ActiveTool == Tool.Image))
+            PartnerTouched?.Invoke();
 
         // 이미지 편집 모드에서는 손가락으로도 이미지를 옮길 수 있다. 이미지 밖을 누른 손가락은 넘김에 쓰도록 돌려준다.
         if (Tools.ActiveTool == Tool.Image && kind != PointerKind.PenEraser)
@@ -390,7 +447,13 @@ public sealed class EditorSession : IDisposable
 
     public void Render(SKCanvas canvas, int widthPx, int heightPx, float marginPx)
     {
-        _layout = PageLayout.Fit(widthPx, heightPx, marginPx);
+        if (widthPx != _viewW || heightPx != _viewH || marginPx != _viewMargin)
+        {
+            _viewW = widthPx;
+            _viewH = heightPx;
+            _viewMargin = marginPx;
+            UpdateLayout();
+        }
 
         if (_transitionFrom is not null)
         {
@@ -398,7 +461,8 @@ public sealed class EditorSession : IDisposable
             if (t < 1)
             {
                 var p = (float)(1 - Math.Pow(1 - t, 3)); // ease-out
-                _renderer.Render(canvas, Page, _layout, widthPx, heightPx, offsetX: _transitionDir * widthPx * (1 - p));
+                _renderer.Render(canvas, Page, _layout, widthPx, heightPx, offsetX: _transitionDir * widthPx * (1 - p),
+                    partner: Partner, partnerLayout: _partnerLayout);
                 canvas.DrawImage(_transitionFrom, -_transitionDir * widthPx * p, 0, SKSamplingOptions.Default);
                 return;
             }
@@ -406,7 +470,7 @@ public sealed class EditorSession : IDisposable
         }
 
         _renderer.Render(canvas, Page, _layout, widthPx, heightPx, _builder.Current, _eraserMm, Tools.EraserRadiusMm,
-            selectedImage: SelectedImage, handleRadiusPx: HandleRadiusPx);
+            selectedImage: SelectedImage, handleRadiusPx: HandleRadiusPx, partner: Partner, partnerLayout: _partnerLayout);
     }
 
     public void Dispose()

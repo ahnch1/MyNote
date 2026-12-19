@@ -88,7 +88,7 @@ public sealed class StorageTests : IDisposable
     [Fact]
     public void New_notebook_file_matches_planned_layout()
     {
-        var path = Path.Combine(Notes, "일기.dnote");
+        var path = Path.Combine(Notes, "일기.mnt");
         var r = Workspace.OpenOrRecover(path, Work);
         Assert.True(File.Exists(path));
         Assert.Equal("일기", r.Notebook.Title);
@@ -112,7 +112,7 @@ public sealed class StorageTests : IDisposable
     [Fact]
     public void Save_and_reopen_restores_pages_strokes_and_dates()
     {
-        var path = Path.Combine(Notes, "a.dnote");
+        var path = Path.Combine(Notes, "a.mnt");
         var r = Workspace.OpenOrRecover(path, Work);
         var nb = r.Notebook;
         nb.Pages[0].Strokes.Add(SampleStroke());
@@ -122,7 +122,7 @@ public sealed class StorageTests : IDisposable
         nb.Pages.Add(p2);
         r.Workspace.Pack(nb);
 
-        // 작업 폴더를 지워 .dnote에서만 읽게 한다
+        // 작업 폴더를 지워 .mnt에서만 읽게 한다
         Directory.Delete(Work, true);
         var back = Workspace.OpenOrRecover(path, Work).Notebook;
 
@@ -136,24 +136,24 @@ public sealed class StorageTests : IDisposable
     [Fact]
     public void Unpacked_changes_are_recovered_after_crash()
     {
-        var path = Path.Combine(Notes, "crash.dnote");
+        var path = Path.Combine(Notes, "crash.mnt");
         var r = Workspace.OpenOrRecover(path, Work);
         r.Notebook.Pages[0].Strokes.Add(SampleStroke());
         r.Notebook.Pages[0].MarkChanged();
         r.Workspace.Flush(r.Notebook); // 자동 저장만 하고 묶기 전에 "꺼짐"
         Assert.True(r.Workspace.IsDirty);
-        Assert.Empty(DnotePackage.Read(path).Pages[0].Strokes);
+        Assert.Empty(NotePackage.Read(path).Pages[0].Strokes);
 
         var again = Workspace.OpenOrRecover(path, Work);
         Assert.True(again.Recovered);
         Assert.Single(again.Notebook.Pages[0].Strokes);
-        Assert.Single(DnotePackage.Read(path).Pages[0].Strokes); // 복구하면서 .dnote도 갱신
+        Assert.Single(NotePackage.Read(path).Pages[0].Strokes); // 복구하면서 .mnt도 갱신
     }
 
     [Fact]
     public void Deleted_page_files_are_removed_and_undo_rewrites_them()
     {
-        var path = Path.Combine(Notes, "del.dnote");
+        var path = Path.Combine(Notes, "del.mnt");
         var r = Workspace.OpenOrRecover(path, Work);
         var nb = r.Notebook;
         var extra = nb.NewPage();
@@ -168,13 +168,13 @@ public sealed class StorageTests : IDisposable
 
         nb.Pages.Add(extra);
         r.Workspace.Pack(nb);
-        Assert.Equal(2, DnotePackage.Read(path).Pages.Count);
+        Assert.Equal(2, NotePackage.Read(path).Pages.Count);
     }
 
     [Fact]
     public void Failed_pack_keeps_previous_file()
     {
-        var path = Path.Combine(Notes, "keep.dnote");
+        var path = Path.Combine(Notes, "keep.mnt");
         var r = Workspace.OpenOrRecover(path, Work);
         var before = File.ReadAllBytes(path);
 
@@ -182,7 +182,7 @@ public sealed class StorageTests : IDisposable
         r.Notebook.Pages[0].MarkChanged();
         r.Workspace.Flush(r.Notebook);
         File.WriteAllText(Path.Combine(r.Workspace.WorkDir, "pages", r.Notebook.Pages[0].Id + ".ink"), "broken");
-        Assert.ThrowsAny<Exception>(() => DnotePackage.PackDirectory(r.Workspace.WorkDir, path, n => n != Workspace.SessionFileName));
+        Assert.ThrowsAny<Exception>(() => NotePackage.PackDirectory(r.Workspace.WorkDir, path, n => n != Workspace.SessionFileName));
 
         Assert.Equal(before, File.ReadAllBytes(path));
         Assert.False(File.Exists(path + ".tmp"));
@@ -213,7 +213,7 @@ public sealed class StorageTests : IDisposable
         using (var fs = File.OpenRead(src.Workspace.SourcePath))
         {
             var imported = lib.Import(fs);
-            Assert.EndsWith("공유 (2).dnote", imported);
+            Assert.EndsWith("공유 (2).mnt", imported);
         }
 
         using var junk = new MemoryStream("not a zip"u8.ToArray());

@@ -9,7 +9,7 @@ public sealed record NotebookInfo(string Id, string Title, int PageCount, DateTi
     public int CoverYear => Cover.Year ?? CreatedAt.Year;
 }
 
-/// <summary>노트북 ↔ .dnote 항목(manifest.json, pages/*.json, pages/*.ink, assets/*).</summary>
+/// <summary>노트북 ↔ .mnt 항목(manifest.json, pages/*.json, pages/*.ink, assets/*).</summary>
 public static class NotebookSerializer
 {
     public const int FormatVersion = 1;
@@ -65,7 +65,7 @@ public static class NotebookSerializer
         DefaultUnderlay = UnderlayId(nb.DefaultUnderlay.Type),
         DefaultUnderlayStyle = ToDto(nb.DefaultUnderlay),
         PageOrder = nb.Pages.Select(p => p.Id).ToList(),
-    }, DnoteJsonContext.Pretty.ManifestDto);
+    }, NoteJsonContext.Pretty.ManifestDto);
 
     public static byte[] Cover(Cover c) => JsonSerializer.SerializeToUtf8Bytes(new CoverDto
     {
@@ -77,7 +77,7 @@ public static class NotebookSerializer
         ShowYear = c.ShowYear,
         Year = c.Year,
         Image = c.Image?.Name,
-    }, DnoteJsonContext.Pretty.CoverDto);
+    }, NoteJsonContext.Pretty.CoverDto);
 
     public static byte[] PageJson(Page page) => JsonSerializer.SerializeToUtf8Bytes(new PageDto
     {
@@ -94,8 +94,8 @@ public static class NotebookSerializer
             Rotation = img.Placement.Rotation,
             Z = z,
         }).ToList(),
-        InkFile = Path.GetFileName(DnoteEntries.Ink(page.Id)),
-    }, DnoteJsonContext.Pretty.PageDto);
+        InkFile = Path.GetFileName(NoteEntries.Ink(page.Id)),
+    }, NoteJsonContext.Pretty.PageDto);
 
     public static byte[] Ink(Page page) => InkCodec.Encode(page.Strokes);
 
@@ -122,8 +122,8 @@ public static class NotebookSerializer
         var assets = new Dictionary<string, ImageAsset?>(); // 여러 페이지가 같은 이미지를 쓰면 한 번만 읽는다
         foreach (var id in m.PageOrder)
         {
-            var json = src.Read(DnoteEntries.PageJson(id)) ?? throw new InvalidDataException($"페이지 정보가 없습니다: {id}");
-            var dto = JsonSerializer.Deserialize(json, DnoteJsonContext.Pretty.PageDto) ?? throw new InvalidDataException($"페이지 정보를 읽을 수 없습니다: {id}");
+            var json = src.Read(NoteEntries.PageJson(id)) ?? throw new InvalidDataException($"페이지 정보가 없습니다: {id}");
+            var dto = JsonSerializer.Deserialize(json, NoteJsonContext.Pretty.PageDto) ?? throw new InvalidDataException($"페이지 정보를 읽을 수 없습니다: {id}");
             var page = new Page
             {
                 Id = id,
@@ -131,14 +131,14 @@ public static class NotebookSerializer
                 Underlay = FromDto(dto.Underlay),
             };
 
-            var ink = src.Read("pages/" + (string.IsNullOrEmpty(dto.InkFile) ? Path.GetFileName(DnoteEntries.Ink(id)) : dto.InkFile));
+            var ink = src.Read("pages/" + (string.IsNullOrEmpty(dto.InkFile) ? Path.GetFileName(NoteEntries.Ink(id)) : dto.InkFile));
             if (ink is not null) page.Strokes.AddRange(InkCodec.Decode(ink));
 
             foreach (var im in dto.Images.OrderBy(i => i.Z))
             {
                 if (!assets.TryGetValue(im.Asset, out var asset))
                 {
-                    asset = DnoteEntries.IsSafeAssetName(im.Asset) && src.Read(DnoteEntries.Asset(im.Asset)) is { } data
+                    asset = NoteEntries.IsSafeAssetName(im.Asset) && src.Read(NoteEntries.Asset(im.Asset)) is { } data
                         ? TryLoadAsset(im.Asset, data)
                         : null;
                     assets[im.Asset] = asset;
@@ -159,13 +159,13 @@ public static class NotebookSerializer
     {
         try
         {
-            var bytes = src.Read(DnoteEntries.Cover);
+            var bytes = src.Read(NoteEntries.Cover);
             if (bytes is null) return new Cover();
-            var d = JsonSerializer.Deserialize(bytes, DnoteJsonContext.Pretty.CoverDto);
+            var d = JsonSerializer.Deserialize(bytes, NoteJsonContext.Pretty.CoverDto);
             if (d is null) return new Cover();
             var def = new Cover();
             ImageAsset? image = null;
-            if (d.Image is { } name && DnoteEntries.IsSafeAssetName(name) && src.Read(DnoteEntries.CoverImage(name)) is { } data)
+            if (d.Image is { } name && NoteEntries.IsSafeAssetName(name) && src.Read(NoteEntries.CoverImage(name)) is { } data)
                 image = TryLoadAsset(name, data);
             var style = Array.Find(CoverStyleIds, x => x.Id == d.Style) is { Id: not null } s ? s.Style : CoverStyle.Solid;
             if (style == CoverStyle.Image && image is null) style = CoverStyle.Solid;
@@ -235,8 +235,8 @@ public static class NotebookSerializer
 
     private static ManifestDto ReadManifest(IEntrySource src)
     {
-        var bytes = src.Read(DnoteEntries.Manifest) ?? throw new InvalidDataException("manifest.json이 없습니다. .dnote 파일이 아닙니다.");
-        var m = JsonSerializer.Deserialize(bytes, DnoteJsonContext.Pretty.ManifestDto) ?? throw new InvalidDataException("manifest.json을 읽을 수 없습니다.");
+        var bytes = src.Read(NoteEntries.Manifest) ?? throw new InvalidDataException("manifest.json이 없습니다. .mnt 파일이 아닙니다.");
+        var m = JsonSerializer.Deserialize(bytes, NoteJsonContext.Pretty.ManifestDto) ?? throw new InvalidDataException("manifest.json을 읽을 수 없습니다.");
         if (m.FormatVersion > FormatVersion) throw new InvalidDataException($"더 새로운 앱에서 만든 노트입니다 (형식 버전 {m.FormatVersion}).");
         return m;
     }

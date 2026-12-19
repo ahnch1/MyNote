@@ -11,7 +11,7 @@ namespace MyNote.Core.Tests;
 public sealed class DecorTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "mynote_decor_" + Guid.NewGuid().ToString("N")[..8]);
-    private string NotePath(string name) => Path.Combine(_root, "notes", name + ".dnote");
+    private string NotePath(string name) => Path.Combine(_root, "notes", name + ".mnt");
     private string Work => Path.Combine(_root, "work");
     private static readonly DateOnly Day = new(2026, 12, 16);
 
@@ -134,7 +134,7 @@ public sealed class DecorTests : IDisposable
         nb.DefaultUnderlay = Underlay.Defaults(UnderlayType.College) with { LineGapMm = 7 };
         ws.Pack(nb);
 
-        var back = DnotePackage.Read(NotePath("u"));
+        var back = NotePackage.Read(NotePath("u"));
         Assert.Equal(nb.Pages[0].Underlay, back.Pages[0].Underlay);
         Assert.Equal(nb.Pages[1].Underlay, back.Pages[1].Underlay);
         Assert.Equal(nb.DefaultUnderlay, back.DefaultUnderlay);
@@ -185,7 +185,7 @@ public sealed class DecorTests : IDisposable
         nb.Pages[0].Underlay = Underlay.Defaults(UnderlayType.Checklist).WithTexture(PaperTexture.Linen) with { PaperColor = 0xFFEEEAF4 };
         nb.DefaultUnderlay = Underlay.Defaults(UnderlayType.Blank).WithTexture(PaperTexture.Dak);
         ws.Pack(nb);
-        var back = DnotePackage.Read(NotePath("t"));
+        var back = NotePackage.Read(NotePath("t"));
         Assert.Equal(nb.Pages[0].Underlay, back.Pages[0].Underlay);
         Assert.Equal(nb.DefaultUnderlay, back.DefaultUnderlay);
 
@@ -257,7 +257,7 @@ public sealed class DecorTests : IDisposable
             Assert.Equal(["cover/cover.json", "cover/" + second.Name], coverFiles.Order().ToList());
         }
 
-        var back = DnotePackage.Read(path);
+        var back = NotePackage.Read(path);
         Assert.Equal("여행 일기", back.Title);
         Assert.Equal(CoverStyle.Image, back.Cover.Style);
         Assert.Equal(LabelPosition.Top, back.Cover.Label);
@@ -279,14 +279,14 @@ public sealed class DecorTests : IDisposable
         ws.Pack(nb);
         using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
             zip.Entries.First(e => e.FullName.StartsWith("cover/img_")).Delete();
-        Assert.Equal(CoverStyle.Solid, DnotePackage.Read(path).Cover.Style); // 이미지가 없으면 단색
+        Assert.Equal(CoverStyle.Solid, NotePackage.Read(path).Cover.Style); // 이미지가 없으면 단색
 
         using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
         {
-            zip.GetEntry(DnoteEntries.Cover)!.Delete();
-            using var w = zip.CreateEntry(DnoteEntries.Cover).Open();
+            zip.GetEntry(NoteEntries.Cover)!.Delete();
+            using var w = zip.CreateEntry(NoteEntries.Cover).Open();
             w.Write(Encoding.UTF8.GetBytes("{ not json"));
         }
-        Assert.Equal(new Cover(), DnotePackage.Read(path).Cover);
+        Assert.Equal(new Cover(), NotePackage.Read(path).Cover);
     }
 }

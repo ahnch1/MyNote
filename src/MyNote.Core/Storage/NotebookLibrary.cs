@@ -28,6 +28,7 @@ public sealed class NotebookLibrary
         Directory.CreateDirectory(notebooksDir);
         Directory.CreateDirectory(workRoot);
         _state = LoadState();
+        MigrateLegacyFiles();
         PurgeTrash(DateTime.Now - TrashKeep);
     }
 
@@ -39,14 +40,38 @@ public sealed class NotebookLibrary
     public string? LastOpenedPath => _state.LastOpenedPath;
     public int LastPageIndex => _state.LastPageIndex;
 
+    /// <summary>PDF·PNG 내보내기에 속지(언더레이 + 재질)를 넣을지. 마지막 선택을 기억한다 (기획서 3.7).</summary>
+    public bool ExportIncludePaper
+    {
+        get => _state.ExportIncludePaper ?? true;
+        set
+        {
+            if (ExportIncludePaper == value) return;
+            _state.ExportIncludePaper = value;
+            SaveState();
+        }
+    }
+
+    /// <summary>가로 화면에서 2페이지 펼침으로 볼지. 다음에 가로로 열 때 그대로 쓴다 (기획서 3.5).</summary>
+    public bool SpreadView
+    {
+        get => _state.SpreadView ?? false;
+        set
+        {
+            if (SpreadView == value) return;
+            _state.SpreadView = value;
+            SaveState();
+        }
+    }
+
     public IReadOnlyList<NotebookEntry> List()
     {
         var list = new List<NotebookEntry>();
-        foreach (var path in Directory.EnumerateFiles(NotebooksDir, "*" + DnotePackage.Extension))
+        foreach (var path in NoteFiles())
         {
             try
             {
-                var info = DnotePackage.ReadInfo(path);
+                var info = NotePackage.ReadInfo(path);
                 list.Add(new NotebookEntry(path, info.Title, info.PageCount, File.GetLastWriteTime(path), info.Cover, info.CoverYear));
             }
             catch (Exception)
@@ -99,15 +124,15 @@ public sealed class NotebookLibrary
         Remember(_state.LastOpenedPath, index);
     }
 
-    /// <summary>외부 .dnote를 검증한 뒤 보관 폴더로 복사한다.</summary>
+    /// <summary>외부 .mnt를 검증한 뒤 보관 폴더로 복사한다.</summary>
     /// <returns>복사된 파일 경로</returns>
     public string Import(Stream source)
     {
-        var tmp = Path.Combine(WorkRoot, "import" + DnotePackage.Extension + ".tmp");
+        var tmp = Path.Combine(WorkRoot, "import" + NotePackage.Extension + ".tmp");
         try
         {
             using (var fs = File.Create(tmp)) source.CopyTo(fs);
-            var nb = DnotePackage.Read(tmp); // 검증
+            var nb = NotePackage.Read(tmp); // 검증
             var dest = UniquePath(nb.Title);
             File.Move(tmp, dest);
             return dest;
@@ -129,7 +154,7 @@ public sealed class NotebookLibrary
         var full = Path.GetFullPath(path);
         if (!File.Exists(full)) throw new FileNotFoundException("노트 파일이 없습니다.", full);
         var title = Path.GetFileNameWithoutExtension(full);
-        try { title = DnotePackage.ReadInfo(full).Title; } catch (Exception) { /* 망가진 파일도 지울 수 있게 */ }
+        try { title = NotePackage.ReadInfo(full).Title; } catch (Exception) { /* 망가진 파일도 지울 수 있게 */ }
 
         Directory.CreateDirectory(TrashDir);
         var trash = Path.Combine(TrashDir, $"{DateTime.Now:yyyyMMdd_HHmmss}_{Path.GetFileName(full)}");
@@ -173,15 +198,15 @@ public sealed class NotebookLibrary
 
     public string BackupFileName(DateTime now) => $"MyNote_백업_{now:yyyyMMdd_HHmm}{BackupExtension}";
 
-    /// <summary>보관 폴더의 모든 노트(.dnote)를 zip 하나로 묶는다. 지금 열린 노트는 먼저 Pack해 둔다.</summary>
+    /// <summary>보관 폴더의 모든 노트(.mnt)를 zip 하나로 묶는다. 지금 열린 노트는 먼저 Pack해 둔다.</summary>
     /// <returns>담은 노트 수</returns>
     public int CreateBackup(Stream output)
     {
         var count = 0;
         using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
-        foreach (var path in Directory.EnumerateFiles(NotebooksDir, "*" + DnotePackage.Extension).Order(StringComparer.Ordinal))
+        foreach (var path in NoteFiles().Order(StringComparer.Ordinal))
         {
-            zip.CreateEntryFromFile(path, Path.GetFileName(path), CompressionLevel.NoCompression); // .dnote는 이미 압축됨
+            zip.CreateEntryFromFile(path, Path.GetFileName(path), CompressionLevel.NoCompression); // .mnt는 이미 압축됨
             count++;
         }
         return count;
@@ -198,7 +223,7 @@ public sealed class NotebookLibrary
         using var zip = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
         foreach (var entry in zip.Entries)
         {
-            if (!entry.Name.EndsWith(DnotePackage.Extension, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!NotePackage.IsNoteFile(entry.Name)) continue; // 이전 백업의 .dnote도 받는다
             try
             {
                 using var es = entry.Open();
@@ -218,18 +243,64 @@ public sealed class NotebookLibrary
     {
         var name = new string(title.Trim().Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray());
         if (string.IsNullOrWhiteSpace(name)) name = "노트";
-        var path = Path.Combine(NotebooksDir, name + DnotePackage.Extension);
-        for (var i = 2; File.Exists(path); i++) path = Path.Combine(NotebooksDir, $"{name} ({i}){DnotePackage.Extension}");
+        var path = Path.Combine(NotebooksDir, name + NotePackage.Extension);
+        for (var i = 2; File.Exists(path); i++) path = Path.Combine(NotebooksDir, $"{name} ({i}){NotePackage.Extension}");
         return path;
+    }
+
+    /// <summary>보관 폴더의 노트 파일 (.mnt, 바꾸지 못한 이전 .dnote 포함).</summary>
+    private IEnumerable<string> NoteFiles() =>
+        Directory.EnumerateFiles(NotebooksDir).Where(f => NotePackage.IsNoteFile(Path.GetFileName(f)));
+
+    /// <summary>
+    /// 7단계 이전에 만든 .dnote 노트를 .mnt로 바꾼다 (형식은 같다). 묶지 못한 작업분이 있으면 먼저 그 파일에 복구해 묶는다.
+    /// 바꾸지 못한 파일은 그대로 두며, 목록에 보이고 열 수도 있다.
+    /// </summary>
+    private void MigrateLegacyFiles()
+    {
+        foreach (var old in Directory.GetFiles(NotebooksDir))
+        {
+            if (!old.EndsWith(NotePackage.LegacyExtension, StringComparison.OrdinalIgnoreCase)) continue;
+            try
+            {
+                var full = Path.GetFullPath(old);
+                var dest = NotePackage.ToCurrentExtension(full);
+                if (File.Exists(dest)) dest = UniquePath(Path.GetFileNameWithoutExtension(full));
+
+                var work = Workspace.WorkDirFor(full, WorkRoot);
+                if (Directory.Exists(work))
+                {
+                    Workspace.OpenOrRecover(full, WorkRoot); // 묶지 못한 내용이 있으면 복구해 .dnote에 묶는다
+                    Directory.Delete(work, recursive: true);
+                }
+                File.Move(full, dest);
+
+                if (string.Equals(_state.LastOpenedPath, full, StringComparison.OrdinalIgnoreCase))
+                {
+                    _state.LastOpenedPath = dest;
+                    SaveState();
+                }
+            }
+            catch (Exception)
+            {
+                // 다음 실행 때 다시 시도한다
+            }
+        }
     }
 
     private void Remember(string? path, int page)
     {
-        _state = new AppStateDto { LastOpenedPath = path, LastPageIndex = page };
+        _state.LastOpenedPath = path;
+        _state.LastPageIndex = page;
+        SaveState();
+    }
+
+    private void SaveState()
+    {
         try
         {
             AtomicFile.WriteAllBytes(Path.Combine(WorkRoot, StateFileName),
-                JsonSerializer.SerializeToUtf8Bytes(_state, DnoteJsonContext.Pretty.AppStateDto));
+                JsonSerializer.SerializeToUtf8Bytes(_state, NoteJsonContext.Pretty.AppStateDto));
         }
         catch (IOException)
         {
@@ -242,7 +313,7 @@ public sealed class NotebookLibrary
         try
         {
             var p = Path.Combine(WorkRoot, StateFileName);
-            if (File.Exists(p)) return JsonSerializer.Deserialize(File.ReadAllBytes(p), DnoteJsonContext.Pretty.AppStateDto) ?? new();
+            if (File.Exists(p)) return JsonSerializer.Deserialize(File.ReadAllBytes(p), NoteJsonContext.Pretty.AppStateDto) ?? new();
         }
         catch (Exception)
         {

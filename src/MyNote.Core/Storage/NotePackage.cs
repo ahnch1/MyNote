@@ -3,10 +3,22 @@ using MyNote.Core.Model;
 
 namespace MyNote.Core.Storage;
 
-/// <summary>.dnote (ZIP) 파일 읽기·묶기.</summary>
-public static class DnotePackage
+/// <summary>.mnt (ZIP) 파일 읽기·묶기. 이전 이름의 .dnote도 형식이 같아 그대로 읽는다 (기획서 8장 7단계).</summary>
+public static class NotePackage
 {
-    public const string Extension = ".dnote";
+    /// <summary>MyNote 노트 확장자.</summary>
+    public const string Extension = ".mnt";
+
+    /// <summary>7단계 이전의 확장자. 읽기만 하고, 보관 폴더에 있으면 .mnt로 바꾼다.</summary>
+    public const string LegacyExtension = ".dnote";
+
+    /// <summary>노트 파일(.mnt 또는 이전 .dnote) 이름인지.</summary>
+    public static bool IsNoteFile(string name) =>
+        name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) || name.EndsWith(LegacyExtension, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>.dnote 경로를 같은 이름의 .mnt 경로로 바꾼다. 다른 경로는 그대로.</summary>
+    public static string ToCurrentExtension(string path) =>
+        path.EndsWith(LegacyExtension, StringComparison.OrdinalIgnoreCase) ? path[..^LegacyExtension.Length] + Extension : path;
 
     public static Notebook Read(string path)
     {
@@ -31,7 +43,7 @@ public static class DnotePackage
     public static void ExtractTo(string path, string dir) => ZipFile.ExtractToDirectory(path, dir, overwriteFiles: true);
 
     /// <summary>
-    /// 작업 폴더를 .dnote로 묶는다 (기획서 5장 저장 방식).
+    /// 작업 폴더를 .mnt로 묶는다 (기획서 5장 저장 방식).
     /// 임시 파일을 완성하고 다시 읽어 검증한 뒤에만 기존 파일을 교체하므로, 실패하거나 도중에 꺼져도 이전 파일이 남는다.
     /// </summary>
     public static void PackDirectory(string dir, string destPath, Func<string, bool>? include = null)

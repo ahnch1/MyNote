@@ -1,5 +1,7 @@
 # MyNote — 안드로이드 태블릿 다이어리 앱
 
+**버전 1.0** — 기획서 8장 개발 단계 0~10 완료. Android 앱의 노트 ▾ → **MyNote 정보**에서 버전과 기능을 볼 수 있다.
+
 기획: [doc/다이어리앱_컨셉기획서.md](doc/다이어리앱_컨셉기획서.md)
 
 ## 구조
@@ -26,7 +28,7 @@ MyNote.slnx
 | `Core/Geometry` | `StrokeSampler`(보간·굵기·속도·뾰족한 끝), `LinePattern`(점선·대시), `HitTest`, `Rng`·`Noise`(재현 가능한 난수·잡음) |
 | `Core/Rendering` | `PageLayout`(mm ↔ px), `StrokePainter`(연속선·연필) + `NibPainter`·`TexturePainter`·`SprayPainter`, `PageRenderer`(비트맵 캐시, 형광펜은 글자 아래), `UnderlayRenderer`, `CoverRenderer`, `PageExporter`(PDF·PNG), `ThumbnailCache` |
 | `Core/Editing` | `EditorSession`(한 페이지의 입력·지우개·실행 취소), `NotebookSession`(페이지 이동·추가·삭제·순서 바꾸기), `ToolSettings`, `UndoStack` |
-| `Core/Storage` | `.dnote` 형식(`InkCodec`, `NotebookSerializer`, `DnotePackage`), `Workspace`(자동 저장·복구), `NotebookLibrary`(노트 목록·삭제·휴지통·백업) |
+| `Core/Storage` | `.mnt` 형식(`InkCodec`, `NotebookSerializer`, `NotePackage`), `Workspace`(자동 저장·복구), `NotebookLibrary`(노트 목록·삭제·휴지통·백업) |
 
 새 기능은 가능한 한 `MyNote.Core`에 넣고, 각 플랫폼 프로젝트에는 입력과 화면 연결만 둔다.
 
@@ -62,18 +64,20 @@ dotnet build src/MyNote.Android -t:Run
 
 ## 저장
 
-`.dnote`는 기획서 5장 구조의 ZIP 파일이다 (manifest.json, pages/*.json, pages/*.ink, assets/*.webp, thumbs/*.webp, cover/cover.json).
+`.mnt`는 기획서 5장 구조의 ZIP 파일이다 (manifest.json, pages/*.json, pages/*.ink, assets/*.webp, thumbs/*.webp, cover/cover.json).
 
 | | WPF | Android |
 |---|---|---|
-| 노트 파일 | `문서\MyNote\*.dnote` (열기·다른 이름으로 저장 가능) | 앱 내부 저장소 `files/notebooks` (가져오기·내보내기) |
+| 노트 파일 | `문서\MyNote\*.mnt` (열기·다른 이름으로 저장 가능) | 앱 내부 저장소 `files/notebooks` (가져오기·내보내기) |
 | 작업 폴더 | `%LOCALAPPDATA%\MyNote\work` | `files/work` |
 
 - 획을 끝내고 1.5초 뒤 바뀐 페이지만 작업 폴더에 저장한다.
-- 창을 닫거나 노트를 바꿀 때(Android는 백그라운드로 갈 때) `.dnote`로 묶는다. 임시 파일을 다시 읽어 검증한 뒤 교체한다.
+- 창을 닫거나 노트를 바꿀 때(Android는 백그라운드로 갈 때) `.mnt`로 묶는다. 임시 파일을 다시 읽어 검증한 뒤 교체한다.
 - 묶기 전에 꺼졌으면 다음 실행 때 작업 폴더에서 복구한다. 마지막 노트와 페이지로 다시 연다.
 - 넣은 이미지는 방향을 바로잡고 긴 변 2480px 이하로 줄여 `assets/`에 WebP로 복사한다. 원본을 지워도 노트는 그대로다. 어느 페이지에서도 쓰지 않는 이미지는 묶을 때 지운다.
 - `.ink`는 획마다 원본 입력점과 조절값을 담은 이진 형식이다. 머리·점 길이를 함께 적어 다음 버전에서 값을 덧붙여도 읽을 수 있다.
+
+- **이전 확장자 (8장 7단계)**: 1.0 이전의 `.dnote`는 형식이 같다. 보관 폴더에 있으면 처음 실행 때 `.mnt`로 이름을 바꾼다 (묶지 못한 작업분은 먼저 복구해 묶는다, 같은 이름이 있으면 번호를 붙인다). 가져오기·백업에서 가져오기·WPF 열기는 둘 다 받는다.
 
 ## 노트와 페이지 관리 (기획서 3.5, 8장 6단계)
 
@@ -89,7 +93,26 @@ dotnet build src/MyNote.Android -t:Run
 - **페이지 삭제**: 확인 후 삭제. 직후 6초 동안 아래쪽 막대의 **되돌리기**로 같은 자리에 되살린다 (그 페이지의 실행 취소 기록도 이어진다). 마지막 한 쪽은 지울 수 없다.
 - **노트 삭제**: 확인 후 작업 폴더의 `trash/`로 옮기고 30일 뒤 앱을 열 때 비운다. 책장에서 바로 **되돌리기**할 수 있다. 지금 연 노트를 지우면 가장 최근의 다른 노트(없으면 새 노트)를 먼저 연다.
 - **PDF**: A4(595×842pt), 획·속지는 벡터. **PNG**: 200dpi(1654×2339px), 이름은 `제목_03.png`.
-- **백업**: 모든 노트(.dnote)를 `MyNote_백업_yyyyMMdd_HHmm.zip` 하나로 묶는다. 가져올 때는 노트마다 검증해 보관 폴더에 넣고, 이미 있는 노트는 덮어쓰지 않고 번호를 붙인다. 읽을 수 없는 항목은 건너뛴다.
+- **백업**: 모든 노트(.mnt)를 `MyNote_백업_yyyyMMdd_HHmm.zip` 하나로 묶는다. 가져올 때는 노트마다 검증해 보관 폴더에 넣고, 이미 있는 노트는 덮어쓰지 않고 번호를 붙인다. 읽을 수 없는 항목은 건너뛴다.
+
+## 내보내기 속지 옵션 (기획서 3.7, 8장 9단계)
+
+PDF·PNG로 내보낼 때 **속지 포함 여부**를 묻는다. 기본 선택은 지난번 값이다 (작업 폴더의 `app.json`에 기억).
+
+| | 포함 | 빼기 |
+|---|---|---|
+| 그리는 것 | 재질(색·질감) + 언더레이 선 + 이미지 + 필기 | 이미지 + 필기만 |
+| PNG 배경 | 종이 | 투명 |
+| PDF 배경 | 종이 | 흰색 |
+
+## 2페이지 펼침 (기획서 3.5, 8장 10단계)
+
+- Android는 세로가 기본이고 가로로 돌릴 수 있다. 화면을 돌려도 액티비티를 다시 만들지 않아 실행 취소 기록이 그대로 남는다.
+- 가로일 때만 도구 막대에 **▯▯** 버튼이 보인다. 누르면 두 쪽을 책처럼 나란히 보여 주고, 다시 누르면 한 쪽으로 돌아간다. 세로로 돌리면 버튼이 숨고 한 쪽 보기가 된다.
+- 배치: 1쪽은 오른쪽에 혼자, 그 뒤로 왼쪽 = 짝수 쪽, 오른쪽 = 홀수 쪽 (2·3쪽, 4·5쪽 …). 넘김(스와이프·‹ ›)은 펼침 단위이고, ＋는 지금 펼침 뒤에 페이지를 넣는다.
+- 두 쪽 모두 펜으로 쓸 수 있다. 펜이 닿은 쪽이 현재 페이지가 된다 (날짜·속지·삭제·실행 취소가 그 쪽에 적용).
+- 펼침 여부는 앱 설정으로 기억해 다음에 가로로 열 때 그대로 쓴다.
+- WPF는 캔버스가 가로로 넓을 때 ▯▯(`Ctrl+D`)가 보인다.
 
 ## 브러시 (기획서 3.1)
 

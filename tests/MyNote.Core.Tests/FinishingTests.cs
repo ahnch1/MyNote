@@ -89,7 +89,7 @@ public sealed class FinishingTests : IDisposable
         s.MovePage(2, 0);
         r.Workspace.Pack(s.Notebook);
 
-        var back = DnotePackage.Read(r.Workspace.SourcePath);
+        var back = NotePackage.Read(r.Workspace.SourcePath);
         Assert.Equal(new[] { ids[2], ids[0], ids[1] }, back.Pages.Select(p => p.Id));
     }
 
@@ -127,7 +127,7 @@ public sealed class FinishingTests : IDisposable
 
         var path = lib.Restore(deleted);
         Assert.Equal(a.Workspace.SourcePath, path);
-        Assert.Single(DnotePackage.Read(path).Pages[0].Strokes);
+        Assert.Single(NotePackage.Read(path).Pages[0].Strokes);
         Assert.Equal(2, lib.List().Count);
     }
 
@@ -183,7 +183,7 @@ public sealed class FinishingTests : IDisposable
         Assert.Equal((2, 0), other.RestoreBackup(ms));
         var entries = other.List();
         Assert.Equal(new[] { "가", "나" }, entries.Select(e => e.Title).Order());
-        Assert.Single(DnotePackage.Read(entries.Single(e => e.Title == "나").Path).Pages[0].Strokes);
+        Assert.Single(NotePackage.Read(entries.Single(e => e.Title == "나").Path).Pages[0].Strokes);
 
         // 같은 백업을 다시 풀면 기존 노트를 덮어쓰지 않고 다른 이름으로 둔다
         ms.Position = 0;
@@ -197,7 +197,7 @@ public sealed class FinishingTests : IDisposable
         using var ms = new MemoryStream();
         using (var zip = new System.IO.Compression.ZipArchive(ms, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
         {
-            using var w = new StreamWriter(zip.CreateEntry("망가진.dnote").Open());
+            using var w = new StreamWriter(zip.CreateEntry("망가진.mnt").Open());
             w.Write("not a zip");
         }
         ms.Position = 0;

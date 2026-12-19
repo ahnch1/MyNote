@@ -11,7 +11,7 @@ public sealed record OpenResult(Workspace Workspace, Notebook Notebook, bool Rec
 /// <summary>
 /// 기획서 5장 저장 방식.
 /// - 편집 중에는 작업 폴더(압축을 푼 상태)에 바뀐 페이지만 자동 저장한다 (<see cref="Flush"/>).
-/// - 노트를 닫거나 앱이 백그라운드로 갈 때 .dnote로 묶는다 (<see cref="Pack"/>).
+/// - 노트를 닫거나 앱이 백그라운드로 갈 때 .mnt로 묶는다 (<see cref="Pack"/>).
 /// - 묶지 못하고 꺼졌으면, 다음에 열 때 작업 폴더에서 복구한다 (<see cref="OpenOrRecover"/>).
 /// </summary>
 public sealed class Workspace
@@ -31,13 +31,13 @@ public sealed class Workspace
         WorkDir = workDir;
     }
 
-    /// <summary>.dnote 파일 경로</summary>
+    /// <summary>.mnt 파일 경로</summary>
     public string SourcePath { get; }
 
     /// <summary>압축을 푼 작업 폴더</summary>
     public string WorkDir { get; }
 
-    /// <summary>작업 폴더에는 저장됐지만 아직 .dnote로 묶지 않은 내용이 있음</summary>
+    /// <summary>작업 폴더에는 저장됐지만 아직 .mnt로 묶지 않은 내용이 있음</summary>
     public bool IsDirty => _dirty;
 
     public static OpenResult OpenOrRecover(string dnotePath, string workRoot, string? newTitle = null)
@@ -49,7 +49,7 @@ public sealed class Workspace
         // 1) 지난번에 묶지 못한 작업분이 있으면 복구
         var session = ws.ReadSession();
         if (session is { Dirty: true } && string.Equals(session.SourcePath, full, StringComparison.OrdinalIgnoreCase)
-            && File.Exists(Path.Combine(dir, DnoteEntries.Manifest)))
+            && File.Exists(Path.Combine(dir, NoteEntries.Manifest)))
         {
             try
             {
@@ -62,18 +62,18 @@ public sealed class Workspace
             }
             catch (Exception)
             {
-                // 작업 폴더가 망가졌으면 .dnote 파일에서 다시 연다
+                // 작업 폴더가 망가졌으면 .mnt 파일에서 다시 연다
             }
         }
 
-        // 2) .dnote 파일을 작업 폴더에 풀어서 열기 (없으면 새로 만들기)
+        // 2) .mnt 파일을 작업 폴더에 풀어서 열기 (없으면 새로 만들기)
         if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
         Directory.CreateDirectory(dir);
 
         Notebook nb;
         if (File.Exists(full))
         {
-            DnotePackage.ExtractTo(full, dir);
+            NotePackage.ExtractTo(full, dir);
             nb = NotebookSerializer.Read(new DirectoryEntrySource(dir));
             ws.MarkAllSaved(nb);
             ws.WriteSession();
@@ -99,9 +99,9 @@ public sealed class Workspace
             // 이미지 파일을 페이지 정보보다 먼저 쓴다 (도중에 꺼져도 페이지가 없는 이미지를 가리키지 않게)
             foreach (var img in page.Images)
                 if (_savedAssets.Add(img.Asset.Name))
-                    AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Asset(img.Asset.Name)), img.Asset.Data);
-            AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Ink(page.Id)), NotebookSerializer.Ink(page));
-            AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.PageJson(page.Id)), NotebookSerializer.PageJson(page));
+                    AtomicFile.WriteAllBytes(EntryPath(NoteEntries.Asset(img.Asset.Name)), img.Asset.Data);
+            AtomicFile.WriteAllBytes(EntryPath(NoteEntries.Ink(page.Id)), NotebookSerializer.Ink(page));
+            AtomicFile.WriteAllBytes(EntryPath(NoteEntries.PageJson(page.Id)), NotebookSerializer.PageJson(page));
             _savedVersions[page.Id] = page.Version;
             _staleThumbs.Add(page.Id);
             changed = true;
@@ -117,16 +117,16 @@ public sealed class Workspace
         var key = ManifestKey(nb);
         if (key != _savedManifestKey)
         {
-            AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Manifest), NotebookSerializer.Manifest(nb));
+            AtomicFile.WriteAllBytes(EntryPath(NoteEntries.Manifest), NotebookSerializer.Manifest(nb));
             _savedManifestKey = key;
 
             // manifest를 먼저 바꾼 뒤 지운 페이지 파일을 정리한다 (도중에 꺼져도 manifest와 파일이 어긋나지 않게)
             var live = nb.Pages.Select(p => p.Id).ToHashSet();
             foreach (var id in _savedVersions.Keys.Where(id => !live.Contains(id)).ToList())
             {
-                DeleteEntry(DnoteEntries.Ink(id));
-                DeleteEntry(DnoteEntries.PageJson(id));
-                DeleteEntry(DnoteEntries.Thumb(id));
+                DeleteEntry(NoteEntries.Ink(id));
+                DeleteEntry(NoteEntries.PageJson(id));
+                DeleteEntry(NoteEntries.Thumb(id));
                 _savedVersions.Remove(id);
                 _staleThumbs.Remove(id);
             }
@@ -140,7 +140,7 @@ public sealed class Workspace
         }
     }
 
-    /// <summary>작업 폴더를 .dnote로 묶는다. 바뀐 페이지의 미리보기도 이때 만든다.</summary>
+    /// <summary>작업 폴더를 .mnt로 묶는다. 바뀐 페이지의 미리보기도 이때 만든다.</summary>
     public void Pack(Notebook nb)
     {
         Flush(nb);
@@ -149,9 +149,9 @@ public sealed class Workspace
         RemoveUnusedAssets(nb);
         foreach (var page in nb.Pages)
             if (_staleThumbs.Remove(page.Id))
-                AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Thumb(page.Id)), ThumbnailRenderer.RenderWebp(page));
+                AtomicFile.WriteAllBytes(EntryPath(NoteEntries.Thumb(page.Id)), ThumbnailRenderer.RenderWebp(page));
 
-        DnotePackage.PackDirectory(WorkDir, SourcePath, name => name != SessionFileName);
+        NotePackage.PackDirectory(WorkDir, SourcePath, name => name != SessionFileName);
         _dirty = false;
         WriteSession();
     }
@@ -163,7 +163,7 @@ public sealed class Workspace
     private void RemoveUnusedAssets(Notebook nb)
     {
         var used = nb.Pages.SelectMany(p => p.Images).Select(i => i.Asset.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var dir = Path.Combine(WorkDir, DnoteEntries.AssetsDir);
+        var dir = Path.Combine(WorkDir, NoteEntries.AssetsDir);
         if (!Directory.Exists(dir)) return;
         foreach (var file in Directory.GetFiles(dir))
         {
@@ -178,15 +178,15 @@ public sealed class Workspace
     /// <summary>커버 이미지를 먼저 쓰고 cover.json을 바꾼 뒤, 쓰지 않는 예전 커버 이미지를 지운다.</summary>
     private void SaveCover(Cover cover)
     {
-        if (cover.Image is { } img && !File.Exists(EntryPath(DnoteEntries.CoverImage(img.Name))))
-            AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.CoverImage(img.Name)), img.Data);
-        AtomicFile.WriteAllBytes(EntryPath(DnoteEntries.Cover), NotebookSerializer.Cover(cover));
+        if (cover.Image is { } img && !File.Exists(EntryPath(NoteEntries.CoverImage(img.Name))))
+            AtomicFile.WriteAllBytes(EntryPath(NoteEntries.CoverImage(img.Name)), img.Data);
+        AtomicFile.WriteAllBytes(EntryPath(NoteEntries.Cover), NotebookSerializer.Cover(cover));
 
-        var dir = Path.Combine(WorkDir, DnoteEntries.CoverDir);
+        var dir = Path.Combine(WorkDir, NoteEntries.CoverDir);
         foreach (var file in Directory.GetFiles(dir))
         {
             var name = Path.GetFileName(file);
-            if (name == Path.GetFileName(DnoteEntries.Cover) || name == cover.Image?.Name) continue;
+            if (name == Path.GetFileName(NoteEntries.Cover) || name == cover.Image?.Name) continue;
             File.Delete(file);
         }
     }
@@ -217,7 +217,7 @@ public sealed class Workspace
         try
         {
             var p = Path.Combine(WorkDir, SessionFileName);
-            return File.Exists(p) ? JsonSerializer.Deserialize(File.ReadAllBytes(p), DnoteJsonContext.Pretty.WorkSessionDto) : null;
+            return File.Exists(p) ? JsonSerializer.Deserialize(File.ReadAllBytes(p), NoteJsonContext.Pretty.WorkSessionDto) : null;
         }
         catch (Exception)
         {
@@ -227,9 +227,9 @@ public sealed class Workspace
 
     private void WriteSession() => AtomicFile.WriteAllBytes(Path.Combine(WorkDir, SessionFileName),
         JsonSerializer.SerializeToUtf8Bytes(new WorkSessionDto { SourcePath = SourcePath, Dirty = _dirty, UpdatedAt = DateTimeOffset.Now },
-            DnoteJsonContext.Pretty.WorkSessionDto));
+            NoteJsonContext.Pretty.WorkSessionDto));
 
-    /// <summary>.dnote 파일 하나의 작업 폴더 (경로로 정해진다).</summary>
+    /// <summary>.mnt 파일 하나의 작업 폴더 (경로로 정해진다).</summary>
     public static string WorkDirFor(string dnotePath, string workRoot) =>
         Path.Combine(workRoot, "nb_" + Hash(Path.GetFullPath(dnotePath)));
 

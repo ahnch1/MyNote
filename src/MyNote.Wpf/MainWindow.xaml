@@ -56,6 +56,8 @@
             <Button x:Name="UndoButton" Content="↶" ToolTip="실행 취소 (Ctrl+Z)" Click="OnUndo" />
             <Button x:Name="RedoButton" Content="↷" ToolTip="다시 실행 (Ctrl+Y)" Click="OnRedo" />
             <Button Content="지우기" ToolTip="페이지의 모든 획 삭제 (실행 취소 가능)" Click="OnClear" />
+            <ToggleButton x:Name="SpreadButton" Content="▯▯" Padding="8,4" Click="OnSpreadClick"
+                          ToolTip="2페이지 펼침 (가로로 넓은 창에서만, Ctrl+D)" />
             <Button x:Name="SettingsButton" Content="⋯" ToolTip="설정" Click="OnSettingsClick" />
         </WrapPanel>
 
@@ -109,7 +111,7 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button x:Name="PrevButton" Content="‹" FontSize="16" Width="36" ToolTip="이전 페이지 (PageUp, ←)" Click="OnPrevPage" />
-                    <Button x:Name="PageLabel" Width="86" FontSize="14" Background="Transparent" BorderThickness="0"
+                    <Button x:Name="PageLabel" Width="100" FontSize="14" Background="Transparent" BorderThickness="0"
                             ToolTip="페이지 목록 (Ctrl+L)" Click="OnPageList" />
                     <Button x:Name="NextButton" Content="›" FontSize="16" Width="36" ToolTip="다음 페이지 (PageDown, →)" Click="OnNextPage" />
                     <Button Content="＋" FontSize="14" Width="36" ToolTip="현재 페이지 뒤에 추가" Click="OnAddPage" />

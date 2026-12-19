@@ -15,9 +15,13 @@ using Path = System.IO.Path;
 
 namespace MyNote.Android;
 
+// 세로가 기본이고 가로로 돌리면 2페이지 펼침을 쓸 수 있다 (기획서 2장, 3.5).
+// 화면을 돌려도 액티비티를 다시 만들지 않아 실행 취소 기록과 쓰던 획이 그대로 남는다.
 [Activity(Label = "@string/app_name", MainLauncher = true,
     Theme = "@android:style/Theme.Material.Light.NoActionBar",
-    ScreenOrientation = ScreenOrientation.Portrait,
+    ScreenOrientation = ScreenOrientation.FullUser,
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.ScreenLayout
+        | ConfigChanges.SmallestScreenSize | ConfigChanges.KeyboardHidden,
     HardwareAccelerated = true)]
 public partial class MainActivity : Activity
 {
@@ -50,7 +54,7 @@ public partial class MainActivity : Activity
     private readonly Dictionary<BrushCategory, View> _categoryButtons = new();
     private View _eraserButton = null!;
     private TextView _imageModeButton = null!, _deleteImageButton = null!;
-    private TextView _lineButton = null!, _widthButton = null!, _undoButton = null!, _redoButton = null!;
+    private TextView _lineButton = null!, _widthButton = null!, _undoButton = null!, _redoButton = null!, _spreadButton = null!;
     private readonly List<(View View, uint Color)> _paletteSwatches = new();
     private LinearLayout _recentBar = null!;
 
@@ -90,6 +94,7 @@ public partial class MainActivity : Activity
             _library.RememberPage(_nb.CurrentIndex);
         });
 
+        ApplyOrientation();
         RefreshUi();
         RefreshPageBar();
         if (opened.Recovered) Toast.MakeText(this, "지난번에 저장하지 못한 내용을 복구했습니다.", ToastLength.Long)!.Show();
@@ -110,7 +115,7 @@ public partial class MainActivity : Activity
         root.RequestApplyInsets();
     }
 
-    private sealed class InsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+    internal sealed class InsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener
     {
         public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
         {
@@ -124,7 +129,7 @@ public partial class MainActivity : Activity
         }
     }
 
-    /// <summary>백그라운드로 갈 때 .dnote로 묶는다 (기획서 5장).</summary>
+    /// <summary>백그라운드로 갈 때 .mnt로 묶는다 (기획서 5장).</summary>
     protected override void OnPause()
     {
         _handler.RemoveCallbacks(_saveRunnable);
@@ -173,6 +178,9 @@ public partial class MainActivity : Activity
         _undoButton = AddButton(row, "↶", _ => _session.Undo());
         _redoButton = AddButton(row, "↷", _ => _session.Redo());
         AddButton(row, "지우기", _ => ConfirmClearPage());
+        // 2페이지 펼침 (기획서 3.5): 가로 화면에서만 보인다
+        _spreadButton = AddButton(row, "▯▯", _ => ToggleSpread());
+        _spreadButton.ContentDescription = "2페이지 펼침";
         AddButton(row, "⋯", ShowSettingsPopup);
         bar.AddView(Scrollable(row));
 
@@ -373,6 +381,35 @@ public partial class MainActivity : Activity
         _undoButton.Alpha = _session.CanUndo ? 1f : 0.4f;
         _redoButton.Enabled = _session.CanRedo;
         _redoButton.Alpha = _session.CanRedo ? 1f : 0.4f;
+
+        var spreadBg = Rounded(_nb.SpreadMode ? SelectedColor : ButtonColor, Dp(6));
+        if (_nb.SpreadMode) spreadBg.SetStroke(Dp(1.5f), SelectedStroke);
+        _spreadButton.Background = spreadBg;
+    }
+
+    // ================= 2페이지 펼침 (기획서 3.5, 8장 10단계) =================
+
+    private bool IsLandscape => Resources!.Configuration!.Orientation == global::Android.Content.Res.Orientation.Landscape;
+
+    public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        ApplyOrientation();
+    }
+
+    /// <summary>가로면 펼침 버튼을 보이고 기억한 펼침 설정을 쓴다. 세로면 버튼을 숨기고 한 페이지 보기.</summary>
+    private void ApplyOrientation()
+    {
+        _spreadButton.Visibility = IsLandscape ? ViewStates.Visible : ViewStates.Gone;
+        if (!_session.IsBusy) _nb.SetSpreadMode(IsLandscape && _library.SpreadView);
+        RefreshUi();
+    }
+
+    private void ToggleSpread()
+    {
+        if (!IsLandscape || _session.IsBusy) return;
+        _library.SpreadView = !_nb.SpreadMode;
+        _nb.SetSpreadMode(_library.SpreadView);
     }
 
     // ================= 팝업 =================
@@ -530,7 +567,7 @@ public partial class MainActivity : Activity
         _pageLabel = new TextView(this) { TextSize = 16f, Gravity = GravityFlags.Center };
         _pageLabel.SetTextColor(Color.ParseColor("#2B2B2B"));
         _pageLabel.Click += (_, _) => ShowPageList();
-        bar.AddView(_pageLabel, new LinearLayout.LayoutParams(Dp(90), ViewGroup.LayoutParams.WrapContent));
+        bar.AddView(_pageLabel, new LinearLayout.LayoutParams(Dp(110), ViewGroup.LayoutParams.WrapContent));
         AddButton(bar, "›", _ => NextPage());
         AddButton(bar, "＋", _ => _nb.AddPageAfterCurrent());
         AddButton(bar, "목록", _ => ShowPageList());
@@ -564,7 +601,8 @@ public partial class MainActivity : Activity
 
     private void RefreshPageBar()
     {
-        _pageLabel.Text = $"{_nb.CurrentIndex + 1} / {_nb.PageCount}";
+        var (first, last) = _nb.VisiblePages;
+        _pageLabel.Text = first == last ? $"{first + 1} / {_nb.PageCount}" : $"{first + 1}–{last + 1} / {_nb.PageCount}";
         _prevButton.Enabled = !_nb.IsFirstPage;
         _prevButton.Alpha = _nb.IsFirstPage ? 0.4f : 1f;
         _deleteButton.Enabled = _nb.CanDeletePage;
@@ -627,13 +665,14 @@ public partial class MainActivity : Activity
         items.Add(0, 5, 3, "표지 꾸미기");
         items.Add(0, 6, 4, "속지");
         items.Add(0, 7, 5, "페이지 목록");
-        items.Add(0, 3, 6, "가져오기 (.dnote)");
-        items.Add(0, 4, 7, "내보내기 (.dnote)");
+        items.Add(0, 3, 6, "가져오기 (.mnt)");
+        items.Add(0, 4, 7, "내보내기 (.mnt)");
         items.Add(0, 8, 8, "PDF로 내보내기 (모든 페이지)");
         items.Add(0, 9, 9, "PNG로 내보내기 (이 페이지)");
         items.Add(0, 10, 10, "백업 만들기 (모든 노트)");
         items.Add(0, 11, 11, "백업에서 가져오기");
         items.Add(0, 12, 12, "이 노트 삭제");
+        items.Add(0, 13, 13, "MyNote 정보");
         menu.MenuItemClick += (_, e) =>
         {
             switch (e.Item!.ItemId)
@@ -648,12 +687,13 @@ public partial class MainActivity : Activity
                 case 10: CreateBackup(); break;
                 case 11: RestoreBackup(); break;
                 case 12: ConfirmDeleteCurrentNotebook(); break;
+                case 13: StartActivity(new Intent(this, typeof(AboutActivity))); break;
                 case 3:
                     StartActivityForResult(new Intent(Intent.ActionOpenDocument).AddCategory(Intent.CategoryOpenable).SetType("*/*"), RequestImport);
                     break;
                 case 4:
                     var export = new Intent(Intent.ActionCreateDocument).AddCategory(Intent.CategoryOpenable).SetType("application/octet-stream")
-                        .PutExtra(Intent.ExtraTitle, _nb.Notebook.Title + DnotePackage.Extension);
+                        .PutExtra(Intent.ExtraTitle, _nb.Notebook.Title + NotePackage.Extension);
                     StartActivityForResult(export, RequestExport);
                     break;
             }

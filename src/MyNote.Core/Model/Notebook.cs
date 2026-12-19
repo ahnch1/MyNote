@@ -1,6 +1,6 @@
 namespace MyNote.Core.Model;
 
-/// <summary>노트북 하나 = .dnote 파일 하나 (기획서 1장 원칙 4).</summary>
+/// <summary>노트북 하나 = .mnt 파일 하나 (기획서 1장 원칙 4).</summary>
 public sealed class Notebook
 {
     public string Id { get; init; } = "nb_" + Guid.NewGuid().ToString("N")[..8];

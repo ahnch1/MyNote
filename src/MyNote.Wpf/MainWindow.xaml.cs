@@ -93,6 +93,7 @@ public partial class MainWindow : Window
         CompositionTarget.Rendering += (_, _) => { if (_session.IsAnimating) Canvas.InvalidateVisual(); };
         Closing += (_, _) => { _autosave.Stop(); PackNow(); };
         Closed += (_, _) => _nb.Dispose();
+        Canvas.SizeChanged += (_, _) => ApplyOrientation();
 
         RefreshUi();
         RefreshPageBar();
@@ -415,6 +416,7 @@ public partial class MainWindow : Window
         else if (!ctrl && e.Key == Key.I) _session.Tools.SelectImageMode();
         else if (ctrl && e.Key == Key.V) PasteImage();
         else if (ctrl && e.Key == Key.L) OnPageList(this, e);
+        else if (ctrl && e.Key == Key.D) ToggleSpread();
         else if (e.Key is Key.Delete or Key.Back && _session.SelectedImage is not null) _session.DeleteSelectedImage();
         else if (!ctrl && e.Key is >= Key.D1 and <= Key.D6) // 분류: 펜, 연필, 붓, 펜촉, 스프레이, 형광펜
             _session.Tools.SelectBrush(_session.Tools.BrushFor(BrushCatalog.Categories[e.Key - Key.D1].Category));
@@ -488,7 +490,9 @@ public partial class MainWindow : Window
     private void RefreshPageBar()
     {
         Title = $"{_nb.Notebook.Title} — MyNote (WPF 테스트)";
-        PageLabel.Content = $"{_nb.CurrentIndex + 1} / {_nb.PageCount}";
+        var (first, last) = _nb.VisiblePages;
+        PageLabel.Content = first == last ? $"{first + 1} / {_nb.PageCount}" : $"{first + 1}–{last + 1} / {_nb.PageCount}";
+        SpreadButton.IsChecked = _nb.SpreadMode;
         PrevButton.IsEnabled = !_nb.IsFirstPage;
         DeletePageButton.IsEnabled = _nb.CanDeletePage;
         if (!_nb.CanUndoDelete) UndoDeleteBar.Visibility = Visibility.Collapsed;
@@ -499,6 +503,30 @@ public partial class MainWindow : Window
     }
 
     private void OnPrevPage(object sender, RoutedEventArgs e) => _nb.Prev();
+
+    // ---------- 2페이지 펼침 (기획서 3.5, 8장 10단계) ----------
+
+    /// <summary>캔버스가 가로로 넓으면(태블릿 가로 화면과 같게) 펼침 버튼을 보이고 기억한 설정을 쓴다.</summary>
+    private bool IsLandscape => Canvas.ActualWidth > Canvas.ActualHeight;
+
+    private void ApplyOrientation()
+    {
+        SpreadButton.Visibility = IsLandscape ? Visibility.Visible : Visibility.Collapsed;
+        if (!_session.IsBusy) _nb.SetSpreadMode(IsLandscape && _library.SpreadView);
+        RefreshPageBar();
+    }
+
+    private void OnSpreadClick(object sender, RoutedEventArgs e) => ToggleSpread();
+
+    private void ToggleSpread()
+    {
+        if (IsLandscape && !_session.IsBusy)
+        {
+            _library.SpreadView = !_nb.SpreadMode;
+            _nb.SetSpreadMode(_library.SpreadView);
+        }
+        RefreshPageBar();
+    }
 
     /// <summary>마지막 페이지에서 한 번 더 넘기면 페이지 추가를 제안한다 (기획서 3.5).</summary>
     private void OnNextPage(object sender, RoutedEventArgs e)
@@ -554,7 +582,10 @@ public partial class MainWindow : Window
 
     // ================= 노트 파일 =================
 
-    private const string FileFilter = "MyNote 노트 (*.dnote)|*.dnote";
+    private const string FileFilter = "MyNote 노트 (*.mnt)|*.mnt";
+
+    /// <summary>열기에서는 이전 확장자(.dnote)도 고를 수 있다 (8장 7단계).</summary>
+    private const string OpenFilter = "MyNote 노트 (*.mnt;*.dnote)|*.mnt;*.dnote";
 
     /// <summary>바뀐 페이지를 작업 폴더에 저장 (획을 끝내고 잠시 뒤).</summary>
     private void ScheduleSave()
@@ -569,7 +600,7 @@ public partial class MainWindow : Window
         catch (Exception ex) { ShowError("자동 저장에 실패했습니다.", ex); }
     }
 
-    /// <summary>.dnote로 묶기 (노트를 닫거나 바꿀 때).</summary>
+    /// <summary>.mnt로 묶기 (노트를 닫거나 바꿀 때).</summary>
     private bool PackNow()
     {
         try
@@ -682,21 +713,33 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    /// <summary>속지(언더레이 + 재질) 포함 여부를 묻는다 (기획서 3.7). 기본값은 지난번 선택. 취소하면 null.</summary>
+    private bool? AskIncludePaper(string title, string blankNote)
+    {
+        var r = MessageBox.Show(this,
+            $"속지(언더레이 + 재질)를 포함할까요?\n\n예: 속지 + 재질 + 이미지 + 필기\n아니요: 이미지 + 필기만 ({blankNote})",
+            title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question,
+            _library.ExportIncludePaper ? MessageBoxResult.Yes : MessageBoxResult.No);
+        if (r == MessageBoxResult.Cancel) return null;
+        _library.ExportIncludePaper = r == MessageBoxResult.Yes;
+        return _library.ExportIncludePaper;
+    }
+
     private void ExportPdf()
     {
-        if (_session.IsBusy) return;
+        if (_session.IsBusy || AskIncludePaper("PDF로 내보내기", "흰 배경") is not { } paper) return;
         var dlg = new SaveFileDialog { Title = "PDF로 내보내기", Filter = "PDF (*.pdf)|*.pdf", FileName = PageExporter.SafeFileName(_nb.Notebook.Title) };
         if (dlg.ShowDialog(this) != true) return;
         RunExport(() =>
         {
-            WriteFile(dlg.FileName, s => PageExporter.WritePdf(_nb.Notebook.Pages, s, _nb.Notebook.Title));
+            WriteFile(dlg.FileName, s => PageExporter.WritePdf(_nb.Notebook.Pages, s, _nb.Notebook.Title, paper));
             return $"PDF로 내보냈습니다 ({_nb.PageCount}쪽): {dlg.FileName}";
         });
     }
 
     private void ExportPng()
     {
-        if (_session.IsBusy) return;
+        if (_session.IsBusy || AskIncludePaper("PNG로 내보내기", "투명 배경") is not { } paper) return;
         var dlg = new SaveFileDialog
         {
             Title = "PNG로 내보내기", Filter = "PNG (*.png)|*.png",
@@ -705,14 +748,14 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog(this) != true) return;
         RunExport(() =>
         {
-            File.WriteAllBytes(dlg.FileName, PageExporter.RenderPng(_nb.CurrentPage));
+            File.WriteAllBytes(dlg.FileName, PageExporter.RenderPng(_nb.CurrentPage, includePaper: paper));
             return $"PNG로 내보냈습니다 ({PageExporter.DefaultPngDpi} dpi): {dlg.FileName}";
         });
     }
 
     private void ExportAllPng()
     {
-        if (_session.IsBusy) return;
+        if (_session.IsBusy || AskIncludePaper("PNG로 내보내기", "투명 배경") is not { } paper) return;
         var dlg = new OpenFolderDialog { Title = "PNG를 저장할 폴더" };
         if (dlg.ShowDialog(this) != true) return;
         var pages = _nb.Notebook.Pages;
@@ -723,7 +766,7 @@ public partial class MainWindow : Window
             return;
         RunExport(() =>
         {
-            for (var i = 0; i < pages.Count; i++) File.WriteAllBytes(names[i], PageExporter.RenderPng(pages[i]));
+            for (var i = 0; i < pages.Count; i++) File.WriteAllBytes(names[i], PageExporter.RenderPng(pages[i], includePaper: paper));
             return $"PNG {pages.Count}장을 내보냈습니다: {dlg.FolderName}";
         });
     }
@@ -823,7 +866,7 @@ public partial class MainWindow : Window
 
     private void OnOpenNotebook(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Title = "노트 열기", Filter = FileFilter, InitialDirectory = _library.NotebooksDir };
+        var dlg = new OpenFileDialog { Title = "노트 열기", Filter = OpenFilter, InitialDirectory = _library.NotebooksDir };
         if (dlg.ShowDialog(this) == true) SwitchNotebook(() => _library.Open(dlg.FileName));
     }
 
