@@ -1,19 +1,22 @@
 using SkiaSharp;
 
 // doc/ 의 디자인 원본으로 앱 리소스를 만든다.
-//  - doc/Logo.png               → Android 런처 아이콘(적응형 전경·배경, 기존 방식), WPF 창 아이콘
+//  - doc/Logo2.png              → Android 런처 아이콘(적응형 전경·배경, 기존 방식), WPF 창 아이콘
+//    (1.2까지는 doc/Logo.png. 로고를 바꾸면 아래 둥근 사각형 위치·모서리·그라데이션 표본 위치도 맞춘다)
 //  - doc/drawing_icon_set/png/* → assets/tools/tool_*.png (WPF·Android 도구 막대 공용)
 var root = FindRepoRoot();
 var android = Path.Combine(root, "src", "MyNote.Android", "Resources");
 var assets = Path.Combine(root, "assets");
 
-using var logo = SKBitmap.Decode(Path.Combine(root, "doc", "Logo.png"));
+using var logo = SKBitmap.Decode(Path.Combine(root, "doc", "Logo2.png"));
 
-// 로고 안의 초록 둥근 사각형 (그림자 제외, 가장자리 몇 px 안쪽)
-var square = new SKRect(329, 332, 1721, 1724);
-const float cornerRadius = 235f;
-var gradTop = logo.GetPixel(420, 420);
-var gradBottom = logo.GetPixel(1630, 1630);
+// 로고 안의 하늘색 둥근 사각형 (383~1664px, 모서리 반지름 약 280px).
+// 바깥의 회색 바탕·흰 테두리 빛·오른쪽 아래 표식이 들어오지 않게 몇 px 안쪽으로 자른다.
+var square = new SKRect(391, 391, 1656, 1656);
+const float cornerRadius = 272f;
+// 적응형 아이콘 배경: 사각형의 밝은 왼쪽 위 → 어두운 오른쪽 아래 (공책 바깥 여백에서 뽑음)
+var gradTop = logo.GetPixel(470, 470);
+var gradBottom = logo.GetPixel(1560, 1560);
 Console.WriteLine($"square={square} gradient {gradTop} → {gradBottom}");
 
 (string Dir, float Scale)[] densities = [("mdpi", 1f), ("hdpi", 1.5f), ("xhdpi", 2f), ("xxhdpi", 3f), ("xxxhdpi", 4f)];
@@ -27,7 +30,7 @@ foreach (var (dir, scale) in densities)
     Save(Render(legacy, c => DrawSquare(c, legacy, 0.92f)), Path.Combine(folder, "appicon.png"));
 
     // 적응형 아이콘 108dp: 실제로 보이는 곳은 가운데 72dp, 안전 영역 66dp.
-    // 사각형을 72%로 두면 원형 마스크에서도 전구까지 보이고, 사각형 바깥은 같은 색 그라데이션 배경이 채운다.
+    // 사각형을 72%로 두면 원형 마스크에서도 공책과 연필이 보이고, 사각형 바깥은 같은 색 그라데이션 배경이 채운다.
     var layer = (int)(108 * scale);
     Save(Render(layer, c => DrawSquare(c, layer, 0.72f)), Path.Combine(folder, "appicon_foreground.png"));
     Save(Render(layer, c => DrawGradient(c, layer)), Path.Combine(folder, "appicon_background.png"));

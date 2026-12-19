@@ -41,7 +41,7 @@ MyNote.slnx
 
 ## 이미지 리소스
 
-원본은 `doc/Logo.png`(앱 아이콘)와 `doc/drawing_icon_set/png/`(필기구 분류 아이콘)이다.
+원본은 `doc/Logo2.png`(앱 아이콘, 1.2까지는 `doc/Logo.png`)와 `doc/drawing_icon_set/png/`(필기구 분류 아이콘)이다.
 원본을 바꾸면 아래 명령으로 다시 만든다. Android 런처 아이콘(`Resources/mipmap-*`), `assets/` 이미지가 갱신된다.
 
 ```powershell
