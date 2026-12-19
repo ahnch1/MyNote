@@ -35,6 +35,8 @@ public enum RenderMode
     Nib,
     /// <summary>입자 흩뿌리기 (스프레이)</summary>
     Spray,
+    /// <summary>반투명 물감 + 번짐 + 가장자리 진하게 (수채화)</summary>
+    Watercolor,
 }
 
 /// <summary>브러시별 고정 특성.</summary>
@@ -59,15 +61,25 @@ public sealed record BrushInfo(
     float Opacity = 1f,
     NibShape? Nib = null,
     TextureStyle? Texture = null,
-    SprayStyle? Spray = null)
+    SprayStyle? Spray = null,
+    WetStyle? Wet = null)
 {
     /// <summary>선 타입 무늬를 쓸 수 있는지 (기획서 3.3: 스프레이는 제외).</summary>
     public bool SupportsLinePattern => Mode != RenderMode.Spray;
+
+    /// <summary>물의 양(번짐)을 조절할 수 있는지 (수채화·붓펜).</summary>
+    public bool SupportsWater => Wet is not null;
+
+    public float DefaultWater => Wet?.DefaultWater ?? 0f;
 }
 
 public static class BrushCatalog
 {
     private const uint Ink = 0xFF202020;
+
+    /// <summary>붓펜의 먹 번짐: 기본은 물 없음(이전과 같은 선). All보다 먼저 초기화되도록 위에 둔다.</summary>
+    private static readonly WetStyle InkWash = new(DefaultWater: 0f, BodyAlpha: 1f, Thinning: 0.3f, BleedReach: 1.1f, BleedAlpha: 0.38f,
+        Bloom: 0.35f, Ripple: 0.05f);
 
     // 굵기 범위: 펜 0.1~5mm, 붓·펜촉 0.5~20mm, 형광펜 2~15mm, 스프레이 분사 폭 2~40mm (기획서 3.1)
     public static readonly IReadOnlyList<BrushInfo> All =
@@ -88,10 +100,18 @@ public static class BrushCatalog
             MinPressureRatio: 0.6f, PressureExponent: 1f, MinSpeedFactor: 0.9f),
 
         // ---- 붓 ----
+        // 붓펜(붓글씨): 물의 양 0이면 또렷한 먹선, 늘리면 화선지에 먹이 번지듯 퍼지고 옅어진다
         new(BrushKind.BrushPenFine, "가는 붓펜", BrushCategory.Brush, RenderMode.Continuous, 0.5f, 20f, 1.5f, Ink,
-            MinPressureRatio: 0.12f, PressureExponent: 1.5f, MinSpeedFactor: 0.5f, TaperWidths: 4f),
+            MinPressureRatio: 0.12f, PressureExponent: 1.5f, MinSpeedFactor: 0.5f, TaperWidths: 4f,
+            Wet: InkWash),
         new(BrushKind.BrushPenThick, "굵은 붓펜", BrushCategory.Brush, RenderMode.Continuous, 0.5f, 20f, 4f, Ink,
-            MinPressureRatio: 0.1f, PressureExponent: 1.3f, MinSpeedFactor: 0.45f, TaperWidths: 3f),
+            MinPressureRatio: 0.1f, PressureExponent: 1.3f, MinSpeedFactor: 0.45f, TaperWidths: 3f,
+            Wet: InkWash),
+        // 수채화 붓: 반투명 물감, 번짐, 마르며 진해지는 가장자리, 물자국 꽃
+        new(BrushKind.Watercolor, "수채화 붓", BrushCategory.Brush, RenderMode.Watercolor, 0.5f, 20f, 6f, 0xFF2F6DB5,
+            MinPressureRatio: 0.25f, PressureExponent: 1.2f, MinSpeedFactor: 0.6f, TaperWidths: 1.5f,
+            Wet: new WetStyle(DefaultWater: 0.5f, BodyAlpha: 0.5f, Thinning: 0.45f, BleedReach: 1.1f, BleedAlpha: 0.32f,
+                EdgeDarken: 0.8f, Bloom: 1f, Ripple: 0.08f)),
         new(BrushKind.QuillOld, "낡은 깃펜", BrushCategory.Brush, RenderMode.Textured, 0.5f, 20f, 2f, 0xFF2B2118,
             MinPressureRatio: 0.25f, PressureExponent: 1.2f, MinSpeedFactor: 0.6f, TaperWidths: 2.5f,
             Texture: new TextureStyle(Roughness: 0.16f, Frequency: 0.45f, Wobble: 0.05f, Dryness: 0.55f, Speckle: 0.08f, StreakMm: 3f)),
@@ -131,6 +151,9 @@ public static class BrushCatalog
         new(BrushKind.Highlighter, "형광펜", BrushCategory.Highlighter, RenderMode.Highlighter, 2f, 15f, 6f, 0xFFF2C200,
             MinPressureRatio: 1f, PressureExponent: 1f, MinSpeedFactor: 1f, Opacity: 0.38f),
     ];
+
+    /// <summary>물의 양 범위 (0 = 번짐 없음, 1 = 가장 많이).</summary>
+    public const float MinWater = 0f, MaxWater = 1f;
 
     private static readonly Dictionary<BrushKind, BrushInfo> ByKind = All.ToDictionary(b => b.Kind);
 

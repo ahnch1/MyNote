@@ -9,7 +9,7 @@ namespace MyNote.Core.Storage;
 /// <code>
 /// "DINK"  u16 버전  u8 점 크기(바이트)  i32 획 수
 /// 획마다:  u16 머리 길이 + 머리(브러시 id, 선 타입 id, 색, 굵기, 시드, 감도, 속도 강도, 무늬 3개,
-///          [5단계부터] 펜촉 각도, 스프레이 밀도·입자 크기·흩어짐·불투명도)
+///          [5단계부터] 펜촉 각도, 스프레이 밀도·입자 크기·흩어짐·불투명도, [1.2부터] 물의 양)
 ///          i32 점 수 + 점(x, y f32 mm, t u32 ms, 필압·기울기·방향 f32) × 점 수
 /// </code>
 /// 머리와 점은 길이를 함께 적어, 다음 버전에서 값을 덧붙여도 이전 앱이 아는 값만 읽고 나머지는 건너뛸 수 있다.
@@ -56,6 +56,7 @@ public static class InkCodec
         (BrushKind.SprayPow, "spray_pow"),
         (BrushKind.SprayDust, "spray_dust"),
         (BrushKind.SprayDustSpray, "spray_dust_spray"),
+        (BrushKind.Watercolor, "watercolor"),
     ];
 
     /// <summary>모든 브러시에 이름이 있어야 저장할 수 있다 (테스트에서 확인).</summary>
@@ -105,6 +106,7 @@ public static class InkCodec
                 h.Write(s.Spray.ParticleSize);
                 h.Write(s.Spray.Scatter);
                 h.Write(s.Spray.Opacity);
+                h.Write(s.Water);
             }
             w.Write(checked((ushort)header.Length));
             w.Write(header.GetBuffer(), 0, (int)header.Length);
@@ -169,6 +171,13 @@ public static class InkCodec
                     spray = new SprayOptions(h.ReadSingle(), h.ReadSingle(), h.ReadSingle(), h.ReadSingle()).Clamped();
                     if (!float.IsFinite(nibAngle)) nibAngle = 45f;
                 }
+                // 1.2에서 덧붙인 물의 양 (없으면 번짐 없음)
+                var water = 0f;
+                if (h.BaseStream.Length - h.BaseStream.Position >= sizeof(float))
+                {
+                    water = h.ReadSingle();
+                    water = float.IsFinite(water) ? Math.Clamp(water, 0f, 1f) : 0f;
+                }
                 // 이후 버전이 덧붙인 값은 무시
 
                 stroke = new Stroke
@@ -182,6 +191,7 @@ public static class InkCodec
                     SpeedStrength = speed,
                     NibAngleDeg = nibAngle,
                     Spray = spray,
+                    Water = water,
                 };
             }
 

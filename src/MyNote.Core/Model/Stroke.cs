@@ -30,6 +30,12 @@ public sealed class Stroke
     /// <summary>스프레이 조절값 (기획서 3.1). 모두 배수이며 1이 브러시 기본값.</summary>
     public SprayOptions Spray { get; init; } = SprayOptions.Default;
 
+    /// <summary>
+    /// 물의 양 0~1 (수채화·붓펜). 많을수록 먹·물감이 종이에 넓게 번지고 옅어진다. 0이면 번지지 않는다.
+    /// 1.2 이전 획에는 없어 0으로 읽는다.
+    /// </summary>
+    public float Water { get; init; }
+
     public List<InkPoint> Points { get; } = new();
 }
 

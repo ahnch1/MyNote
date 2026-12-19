@@ -1,6 +1,6 @@
 # MyNote — 안드로이드 태블릿 다이어리 앱
 
-**버전 1.1** — 기획서 8장 개발 단계 0~10 완료(1.0), 도구 설정 기억·즐겨찾기 3개·노트 복제(1.1). Android 앱의 노트 ▾ → **MyNote 정보**에서 버전과 기능을 볼 수 있다.
+**버전 1.2** — 기획서 8장 개발 단계 0~10 완료(1.0), 도구 설정 기억·즐겨찾기 3개·노트 복제(1.1), 수채화 붓·물의 양 번짐(1.2). Android 앱의 노트 ▾ → **MyNote 정보**에서 버전과 기능을 볼 수 있다.
 
 기획: [doc/다이어리앱_컨셉기획서.md](doc/다이어리앱_컨셉기획서.md)
 
@@ -24,7 +24,7 @@ MyNote.slnx
 | 폴더 | 내용 |
 |---|---|
 | `Core/Model` | `Page`(A4 mm), `Stroke`(펜촉 각도·스프레이 조절값 포함), `InkPoint`(x, y, 시간, 필압, 기울기), `LineStyle`, `Underlay`, `Cover` |
-| `Core/Brushes` | `BrushCatalog`(브러시 31종 특성), `NibShape`(펜촉 모양), `TextureStyle`·`SprayStyle`, `WidthModel` — 기획서 3.2 굵기 공식 |
+| `Core/Brushes` | `BrushCatalog`(브러시 32종 특성), `NibShape`(펜촉 모양), `TextureStyle`·`SprayStyle`·`WetStyle`, `WidthModel` — 기획서 3.2 굵기 공식 |
 | `Core/Geometry` | `StrokeSampler`(보간·굵기·속도·뾰족한 끝), `LinePattern`(점선·대시), `HitTest`, `Rng`·`Noise`(재현 가능한 난수·잡음) |
 | `Core/Rendering` | `PageLayout`(mm ↔ px), `StrokePainter`(연속선·연필) + `NibPainter`·`TexturePainter`·`SprayPainter`, `PageRenderer`(비트맵 캐시, 형광펜은 글자 아래), `UnderlayRenderer`, `CoverRenderer`, `PageExporter`(PDF·PNG), `ThumbnailCache` |
 | `Core/Editing` | `EditorSession`(한 페이지의 입력·지우개·실행 취소), `NotebookSession`(페이지 이동·추가·삭제·순서 바꾸기), `ToolSettings`, `UndoStack` |
@@ -126,12 +126,13 @@ PDF·PNG로 내보낼 때 **속지 포함 여부**를 묻는다. 기본 선택�
 |---|---|---|
 | 펜 | 볼펜, 젤펜, 마른 볼펜, 만년필 | 연속선 (마른 볼펜은 잉크가 갈라지는 질감) |
 | 연필 | 연필 | 흑연 입자 질감, 기울이면 넓게 |
-| 붓 | 가는 붓펜, 굵은 붓펜, 낡은 깃펜, 거친 깃펜 | 연속선 / 깃펜은 가장자리가 거칠고 잉크가 갈라짐 |
+| 붓 | 가는 붓펜, 굵은 붓펜, 낡은 깃펜, 거친 깃펜, 수채화 붓 | 연속선 / 깃펜은 가장자리가 거칠고 잉크가 갈라짐 / 수채화는 반투명 물감과 번짐 |
 | 캘리그라피 펜촉 | Concave 45, Concave Grit 45, Bow 45, Extra Fine 45, Medium 45, Wave 45, Comb 45, Oval 45, Dip | 펜촉 모양을 경로를 따라 이어 찍기 |
 | 스프레이 | Splatter, Burst, Cloud, Smoke spray, Wild smoke, Scatter, Poof, Clumps, Open scatter, Pow, Dust, Dust spray | 입자 흩뿌리기 |
 | 형광펜 | 형광펜 | 반투명, 글자 아래 |
 
 - 도구 막대에는 분류만 있고, 선택된 분류를 다시 누르면 견본과 함께 브러시 목록이 열린다.
+- **물의 양**(0~100%, 수채화 붓·붓펜): 많을수록 넓게 번지고 먹·물감이 옅어진다. 천천히·세게 칠한 곳일수록 더 번지고 물자국이 핀다. 수채화는 마르며 가장자리가 진해진다. 굵기 팝업(Android, 굵기 버튼에 `물 50%`처럼 표시)·설정 ⋯, WPF는 도구 막대의 **물** 슬라이더. 붓펜 기본 0%(번짐 없음, 이전 획과 같은 모양), 수채화 기본 50%. `.ink` 획 머리 끝에 덧붙여 저장하며 이전 파일은 0%로 연다 (`WetPainter`).
 - **펜촉 각도**(0~180°, 기본 45°): 펜촉 날과 같은 방향의 획은 가늘고, 수직인 획은 굵다. 설정(⋯)에서 바꾼다.
 - **스프레이 조절값**: 밀도, 입자 크기, 흩어짐, 불투명도 (설정 ⋯). 필압이 셀수록 많이·크게 뿌리고, 빠르게 그으면 성기다. 선 타입 무늬는 쓰지 않는다.
 - 질감·입자는 획마다 저장한 시드와 위치별 난수로 그려, 저장했다 다시 열어도 같은 모양이 나온다.

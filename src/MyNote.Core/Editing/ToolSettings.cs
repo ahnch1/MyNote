@@ -23,10 +23,13 @@ public sealed class BrushSettings
 
     /// <summary>스프레이 밀도·입자 크기·흩어짐·불투명도.</summary>
     public SprayOptions Spray { get; set; } = SprayOptions.Default;
+
+    /// <summary>물의 양 0~1 (수채화·붓펜의 번짐).</summary>
+    public float Water { get; set; }
 }
 
 /// <summary>즐겨찾기 한 칸: 브러시와 그 설정을 통째로 기억한다 (기획서 3.1 즐겨찾기 3개).</summary>
-public sealed record FavoriteTool(BrushKind Brush, float WidthMm, uint Color, LineStyle Line, float NibAngleDeg, SprayOptions Spray);
+public sealed record FavoriteTool(BrushKind Brush, float WidthMm, uint Color, LineStyle Line, float NibAngleDeg, SprayOptions Spray, float Water = 0f);
 
 /// <summary>
 /// 현재 도구와 도구별 설정 (기획서 3.1: 도구별 설정 기억, 기본 팔레트 12색, 최근 색상 5개, 즐겨찾기 3개).
@@ -64,7 +67,7 @@ public sealed class ToolSettings
     public ToolSettings()
     {
         foreach (var b in BrushCatalog.All)
-            _brushes[b.Kind] = new BrushSettings { WidthMm = b.DefaultWidthMm, Color = b.DefaultColor };
+            _brushes[b.Kind] = new BrushSettings { WidthMm = b.DefaultWidthMm, Color = b.DefaultColor, Water = b.DefaultWater };
     }
 
     public event Action? Changed;
@@ -99,7 +102,7 @@ public sealed class ToolSettings
     {
         if (slot < 0 || slot >= FavoriteCount || ActiveTool != Tool.Brush) return false;
         var c = Current;
-        _favorites[slot] = new FavoriteTool(ActiveBrush, c.WidthMm, c.Color, c.Line, c.NibAngleDeg, c.Spray);
+        _favorites[slot] = new FavoriteTool(ActiveBrush, c.WidthMm, c.Color, c.Line, c.NibAngleDeg, c.Spray, c.Water);
         Changed?.Invoke();
         return true;
     }
@@ -115,6 +118,7 @@ public sealed class ToolSettings
         b.Line = f.Line;
         b.NibAngleDeg = Math.Clamp(f.NibAngleDeg, BrushCatalog.MinNibAngle, BrushCatalog.MaxNibAngle);
         b.Spray = f.Spray.Clamped();
+        b.Water = ClampWater(f.Water, info.DefaultWater);
         SelectBrush(f.Brush); // Changed 발생
         return true;
     }
@@ -131,7 +135,7 @@ public sealed class ToolSettings
     {
         if (slot < 0 || slot >= FavoriteCount || _favorites[slot] is not { } f || ActiveTool != Tool.Brush || ActiveBrush != f.Brush) return false;
         var c = Current;
-        return c.WidthMm == f.WidthMm && c.Color == f.Color && c.Line == f.Line && c.NibAngleDeg == f.NibAngleDeg && c.Spray == f.Spray;
+        return c.WidthMm == f.WidthMm && c.Color == f.Color && c.Line == f.Line && c.NibAngleDeg == f.NibAngleDeg && c.Spray == f.Spray && c.Water == f.Water;
     }
 
     // ---------------- 저장한 설정 되살리기 (ToolSettingsStore) ----------------
@@ -154,6 +158,7 @@ public sealed class ToolSettings
                 Line = s.Line,
                 NibAngleDeg = float.IsFinite(s.NibAngleDeg) ? Math.Clamp(s.NibAngleDeg, BrushCatalog.MinNibAngle, BrushCatalog.MaxNibAngle) : BrushCatalog.DefaultNibAngle,
                 Spray = s.Spray.Clamped(),
+                Water = ClampWater(s.Water, info.DefaultWater),
             };
         }
         foreach (var (cat, kind) in lastInCategory)
@@ -234,6 +239,17 @@ public sealed class ToolSettings
         Current.Spray = options.Clamped();
         Changed?.Invoke();
     }
+
+    /// <summary>물의 양 (수채화·붓펜). 다른 브러시에서는 하지 않는다.</summary>
+    public void SetWater(float water)
+    {
+        if (!CurrentInfo.SupportsWater) return;
+        Current.Water = ClampWater(water, CurrentInfo.DefaultWater);
+        Changed?.Invoke();
+    }
+
+    private static float ClampWater(float v, float fallback) =>
+        float.IsFinite(v) ? Math.Clamp(v, BrushCatalog.MinWater, BrushCatalog.MaxWater) : fallback;
 
     public void SetPressureSensitivity(float v)
     {

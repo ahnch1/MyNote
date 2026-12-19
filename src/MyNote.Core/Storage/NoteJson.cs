@@ -108,6 +108,8 @@ internal sealed class BrushDto
     public float SprayParticle { get; set; } = 1f;
     public float SprayScatter { get; set; } = 1f;
     public float SprayOpacity { get; set; } = 1f;
+    /// <summary>물의 양 (1.2부터).</summary>
+    public float? Water { get; set; }
 }
 
 internal sealed class FavoriteDto

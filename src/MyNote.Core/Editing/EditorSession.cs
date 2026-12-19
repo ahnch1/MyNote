@@ -210,6 +210,7 @@ public sealed class EditorSession : IDisposable
                 SpeedStrength = Tools.SpeedStrength,
                 NibAngleDeg = b.NibAngleDeg,
                 Spray = b.Spray,
+                Water = Tools.CurrentInfo.SupportsWater ? b.Water : 0f,
             };
             _builder.Begin(stroke, _layout, px, py, timeMs, pressure, tilt);
         }

@@ -382,7 +382,9 @@ public partial class MainActivity : Activity
         _lineButton.Alpha = linePattern ? 1f : 0.4f;
         _widthButton.Enabled = !imageMode;
         _widthButton.Alpha = imageMode ? 0.4f : 1f;
-        _widthButton.Text = eraser ? $"지우개 {t.EraserRadiusMm:0.0}mm" : $"{t.Current.WidthMm:0.0}mm";
+        _widthButton.Text = eraser ? $"지우개 {t.EraserRadiusMm:0.0}mm"
+            : brushMode && t.CurrentInfo.SupportsWater ? $"{t.Current.WidthMm:0.0}mm · 물 {t.Current.Water:0%}"
+            : $"{t.Current.WidthMm:0.0}mm";
         var ring = Color.ParseColor("#2B2B2B");
         foreach (var (v, c) in _paletteSwatches)
             v.Background = Oval(ToAndroid(c), brushMode && c == t.Current.Color ? ring : Color.Transparent);
@@ -490,6 +492,7 @@ public partial class MainActivity : Activity
             AddSlider(panel, "지우개 크기(mm)", ToolSettings.MinEraserMm, ToolSettings.MaxEraserMm, t.EraserRadiusMm, t.SetWidth);
         else
             AddSlider(panel, $"{t.CurrentInfo.Name} 굵기(mm)", t.CurrentInfo.MinWidthMm, t.CurrentInfo.MaxWidthMm, t.Current.WidthMm, t.SetWidth);
+        if (t.ActiveTool == Tool.Brush && t.CurrentInfo.SupportsWater) AddWaterSlider(panel);
         ShowPopup(panel, anchor, Dp(320));
     }
 
@@ -558,6 +561,11 @@ public partial class MainActivity : Activity
             AddSlider(panel, "흩어짐", SprayOptions.MinScatter, SprayOptions.MaxScatter, t.Current.Spray.Scatter, x => t.SetSpray(t.Current.Spray with { Scatter = x }), "0.00");
             AddSlider(panel, "불투명도", SprayOptions.MinOpacity, SprayOptions.MaxOpacity, t.Current.Spray.Opacity, x => t.SetSpray(t.Current.Spray with { Opacity = x }), "0.00");
         }
+        if (t.CurrentInfo.SupportsWater)
+        {
+            panel.AddView(Label($"번짐 ({t.CurrentInfo.Name})"));
+            AddWaterSlider(panel);
+        }
         if (t.CurrentInfo.SupportsLinePattern)
         {
             panel.AddView(Label("선 타입 무늬 (현재 브러시, 굵기 배수)"));
@@ -566,6 +574,26 @@ public partial class MainActivity : Activity
             AddSlider(panel, "점 크기", 0.5f, 3f, t.Current.Line.DotSize, x => t.SetLineStyle(t.Current.Line with { DotSize = x }));
         }
         ShowPopup(Scroll(panel, Dp(560)), anchor, Dp(340));
+    }
+
+    /// <summary>물의 양 (수채화·붓펜): 많을수록 넓게 번지고 옅어진다. 0%면 번지지 않는다.</summary>
+    private void AddWaterSlider(LinearLayout panel)
+    {
+        var t = _session.Tools;
+        const int steps = 100;
+        var label = new TextView(this) { Text = WaterText(t.Current.Water), TextSize = 14f };
+        var bar = new SeekBar(this) { Max = steps, Progress = (int)MathF.Round(t.Current.Water * steps) };
+        bar.ProgressChanged += (_, e) =>
+        {
+            if (!e.FromUser) return;
+            var x = (float)e.Progress / steps;
+            label.Text = WaterText(x);
+            t.SetWater(x);
+        };
+        panel.AddView(label);
+        panel.AddView(bar);
+
+        static string WaterText(float w) => $"물의 양: {w:0%}" + (w < 0.01f ? " (번짐 없음)" : w < 0.4f ? " (조금 번짐)" : w < 0.75f ? " (번짐)" : " (많이 번짐)");
     }
 
     private LinearLayout NewPanel()

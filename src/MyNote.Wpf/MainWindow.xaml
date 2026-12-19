@@ -45,6 +45,14 @@
             <Slider x:Name="WidthSlider" Width="140" VerticalAlignment="Center" Focusable="False"
                     ValueChanged="OnWidthChanged" />
             <TextBlock x:Name="WidthLabel" Width="50" VerticalAlignment="Center" Margin="4,0" />
+            <!-- 물의 양 (수채화·붓펜): 많을수록 번짐이 크다 -->
+            <StackPanel x:Name="WaterBar" Orientation="Horizontal" VerticalAlignment="Center"
+                        ToolTip="물의 양: 많을수록 넓게 번지고 옅어집니다 (수채화 붓·붓펜)">
+                <TextBlock Text="물" VerticalAlignment="Center" Margin="4,0,2,0" />
+                <Slider x:Name="WaterSlider" Width="100" Minimum="0" Maximum="1" VerticalAlignment="Center" Focusable="False"
+                        ValueChanged="OnWaterChanged" />
+                <TextBlock x:Name="WaterLabel" Width="38" VerticalAlignment="Center" Margin="4,0" />
+            </StackPanel>
             <Border Style="{StaticResource Sep}" />
 
             <!-- 즐겨찾기 3개 (기획서 3.1): 클릭 = 그 도구로 (빈 칸은 지금 브러시 넣기), 오른쪽 클릭 = 바꾸기·비우기 -->

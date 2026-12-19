@@ -11,6 +11,27 @@ namespace MyNote.Core.Brushes;
 /// <param name="StreakMm">갈라진 줄무늬 길이 (mm)</param>
 public sealed record TextureStyle(float Roughness, float Frequency, float Wobble, float Dryness, float Speckle, float StreakMm);
 
+/// <summary>
+/// 물을 머금은 붓의 번짐 (수채화·붓글씨). 물의 양(<see cref="Model.Stroke.Water"/>) 0~1에 곱해 쓴다.
+/// </summary>
+/// <param name="DefaultWater">물의 양 기본값</param>
+/// <param name="BodyAlpha">획 본체 불투명도 (물이 없을 때)</param>
+/// <param name="Thinning">물이 많을수록 본체가 옅어지는 정도 (먹의 농담)</param>
+/// <param name="BleedReach">번짐이 획 밖으로 퍼지는 거리 (굵기 배수, 물 1일 때)</param>
+/// <param name="BleedAlpha">번짐 불투명도</param>
+/// <param name="EdgeDarken">마르며 가장자리에 물감이 모이는 정도 (수채화)</param>
+/// <param name="Bloom">천천히·세게 칠한 곳에 피는 물자국 꽃의 양</param>
+/// <param name="Ripple">본체 가장자리 흔들림 (굵기 배수)</param>
+public sealed record WetStyle(
+    float DefaultWater,
+    float BodyAlpha,
+    float Thinning,
+    float BleedReach,
+    float BleedAlpha,
+    float EdgeDarken = 0f,
+    float Bloom = 0f,
+    float Ripple = 0f);
+
 public enum SprayDistribution
 {
     /// <summary>가운데가 진하고 바깥으로 갈수록 성김</summary>

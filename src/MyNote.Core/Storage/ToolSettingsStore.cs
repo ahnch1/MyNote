@@ -24,12 +24,12 @@ public static class ToolSettingsStore
             PressureSensitivity = t.PressureSensitivity,
             SpeedStrength = t.SpeedStrength,
             RecentColors = t.RecentColors.Select(Hex).ToList(),
-            Favorites = t.Favorites.Select(f => f is null ? null : new FavoriteDto { Brush = f.Brush.ToString(), Settings = ToDto(f.WidthMm, f.Color, f.Line, f.NibAngleDeg, f.Spray) }).ToList(),
+            Favorites = t.Favorites.Select(f => f is null ? null : new FavoriteDto { Brush = f.Brush.ToString(), Settings = ToDto(f.WidthMm, f.Color, f.Line, f.NibAngleDeg, f.Spray, f.Water) }).ToList(),
         };
         foreach (var b in BrushCatalog.All)
         {
             var s = t.Get(b.Kind);
-            dto.Brushes[b.Kind.ToString()] = ToDto(s.WidthMm, s.Color, s.Line, s.NibAngleDeg, s.Spray);
+            dto.Brushes[b.Kind.ToString()] = ToDto(s.WidthMm, s.Color, s.Line, s.NibAngleDeg, s.Spray, s.Water);
         }
         foreach (var (cat, kind) in t.LastInCategory) dto.LastInCategory[cat.ToString()] = kind.ToString();
         AtomicFile.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(dto, NoteJsonContext.Pretty.ToolsDto));
@@ -60,7 +60,7 @@ public static class ToolSettingsStore
 
         var favorites = (dto.Favorites ?? []).Take(ToolSettings.FavoriteCount).Select(f =>
             f is not null && TryKind(f.Brush, out var kind) && FromDto(f.Settings) is { } s
-                ? new FavoriteTool(kind, s.WidthMm, s.Color, s.Line, s.NibAngleDeg, s.Spray)
+                ? new FavoriteTool(kind, s.WidthMm, s.Color, s.Line, s.NibAngleDeg, s.Spray, float.IsFinite(s.Water) ? s.Water : BrushCatalog.Get(kind).DefaultWater)
                 : null).ToList();
 
         t.Restore(TryKind(dto.ActiveBrush, out var active) ? active : t.ActiveBrush,
@@ -77,7 +77,7 @@ public static class ToolSettingsStore
         return BrushCatalog.All.Any(b => b.Kind == k);
     }
 
-    private static BrushDto ToDto(float width, uint color, LineStyle line, float nib, SprayOptions spray) => new()
+    private static BrushDto ToDto(float width, uint color, LineStyle line, float nib, SprayOptions spray, float water) => new()
     {
         WidthMm = width,
         Color = Hex(color),
@@ -90,6 +90,7 @@ public static class ToolSettingsStore
         SprayParticle = spray.ParticleSize,
         SprayScatter = spray.Scatter,
         SprayOpacity = spray.Opacity,
+        Water = water,
     };
 
     private static BrushSettings? FromDto(BrushDto? d)
@@ -103,6 +104,7 @@ public static class ToolSettingsStore
             Line = new LineStyle(type, Fix(d.DashLength, 1f, 12f, 5f), Fix(d.Gap, 1f, 10f, 3f), Fix(d.DotSize, 0.5f, 3f, 1.2f)),
             NibAngleDeg = d.NibAngleDeg,
             Spray = new SprayOptions(d.SprayDensity, d.SprayParticle, d.SprayScatter, d.SprayOpacity),
+            Water = d.Water ?? float.NaN, // 1.1 파일에는 없음 → 브러시 기본값 (ToolSettings.Restore)
         };
     }
 

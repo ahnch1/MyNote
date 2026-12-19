@@ -45,4 +45,7 @@ public enum BrushKind
     SprayPow,
     SprayDust,
     SprayDustSpray,
+
+    // 1.2: 수채화 (물의 양으로 번짐 조절)
+    Watercolor,
 }

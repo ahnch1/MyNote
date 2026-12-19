@@ -26,6 +26,14 @@ public static class StrokePainter
         }
 
         var pattern = LinePattern.Split(samples, stroke.Line, stroke.BaseWidthMm);
+
+        // 수채화, 물을 머금은 붓펜: 번짐 (물의 양 0인 붓펜은 아래 연속선 그대로)
+        if (info.Mode == RenderMode.Watercolor || (info.Wet is not null && stroke.Water > 0.01f))
+        {
+            WetPainter.Draw(canvas, stroke, info, pattern, color);
+            return;
+        }
+
         switch (info.Mode)
         {
             case RenderMode.Pencil:

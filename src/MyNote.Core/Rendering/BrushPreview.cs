@@ -43,6 +43,7 @@ public static class BrushPreview
             Line = settings.Line,
             NibAngleDeg = settings.NibAngleDeg,
             Spray = settings.Spray,
+            Water = settings.Water,
             Seed = 7,
         };
 

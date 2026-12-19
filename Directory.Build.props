@@ -1,7 +1,7 @@
 <Project>
-  <!-- MyNote 버전 (1.0 = 기획서 8장 10단계까지, 1.1 = 도구 설정 기억·즐겨찾기·노트 복제). Android의 표시 버전은 MyNote.Android.csproj의 ApplicationDisplayVersion. -->
+  <!-- MyNote 버전 (1.0 = 기획서 8장 10단계까지, 1.1 = 도구 설정 기억·즐겨찾기·노트 복제, 1.2 = 수채화 붓·물의 양 번짐). Android의 표시 버전은 MyNote.Android.csproj의 ApplicationDisplayVersion. -->
   <PropertyGroup>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>MyNote</Product>
   </PropertyGroup>
 </Project>

@@ -174,6 +174,9 @@ public partial class MainWindow : Window
         AddSetting("흩어짐", SprayOptions.MinScatter, SprayOptions.MaxScatter, () => t.Current.Spray.Scatter, v => t.SetSpray(t.Current.Spray with { Scatter = (float)v }), "0.00", spray);
         AddSetting("불투명도", SprayOptions.MinOpacity, SprayOptions.MaxOpacity, () => t.Current.Spray.Opacity, v => t.SetSpray(t.Current.Spray with { Opacity = (float)v }), "0.00", spray);
 
+        var wet = SettingGroup("번짐 (수채화 붓·붓펜)", () => t.CurrentInfo.SupportsWater);
+        AddSetting("물의 양", BrushCatalog.MinWater, BrushCatalog.MaxWater, () => t.Current.Water, v => t.SetWater((float)v), "0%", wet);
+
         var line = SettingGroup("선 타입 무늬 (현재 브러시, 굵기 배수)", () => t.CurrentInfo.SupportsLinePattern);
         AddSetting("대시 길이", 1, 12, () => t.Current.Line.DashLength, v => t.SetLineStyle(t.Current.Line with { DashLength = (float)v }), "0.0", line);
         AddSetting("간격", 1, 10, () => t.Current.Line.Gap, v => t.SetLineStyle(t.Current.Line with { Gap = (float)v }), "0.0", line);
@@ -268,6 +271,11 @@ public partial class MainWindow : Window
                 WidthSlider.Value = t.Current.WidthMm;
             }
             WidthLabel.Text = $"{WidthSlider.Value:0.0}mm";
+
+            var water = brushMode && t.CurrentInfo.SupportsWater;
+            WaterBar.Visibility = water ? Visibility.Visible : Visibility.Collapsed;
+            if (water) WaterSlider.Value = t.Current.Water;
+            WaterLabel.Text = $"{WaterSlider.Value:0%}";
 
             foreach (var (sw, c) in _paletteSwatches)
                 sw.BorderBrush = brushMode && c == t.Current.Color ? Brushes.DimGray : Brushes.Transparent;
@@ -419,6 +427,12 @@ public partial class MainWindow : Window
         menu.Items.Add(save);
         menu.Items.Add(clear);
         menu.IsOpen = true;
+    }
+
+    private void OnWaterChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (WaterLabel is not null) WaterLabel.Text = $"{e.NewValue:0%}";
+        if (!_syncing) _session.Tools.SetWater((float)e.NewValue);
     }
 
     private void OnUndo(object sender, RoutedEventArgs e) => _session.Undo();
